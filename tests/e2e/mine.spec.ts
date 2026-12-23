@@ -3,7 +3,7 @@ import { ADMIN } from './env.ts';
 import { login, openAlbum } from './helpers.ts';
 
 const player = (page: Page) => page.getByRole('region', { name: 'Reproductor' });
-const library = (page: Page) => page.getByRole('list', { name: 'Tu biblioteca' });
+const library = (page: Page) => page.getByRole('list', { name: 'Tu biblioteca', exact: true });
 const songs = (page: Page) => page.getByRole('main').getByRole('list', { name: 'Canciones' });
 
 /** Abre el menú «⋯» de una canción de la lista que se ve. */

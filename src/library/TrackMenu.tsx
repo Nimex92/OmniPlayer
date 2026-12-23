@@ -1,5 +1,6 @@
 import { useNavigate } from 'react-router-dom';
-import { ArrowDown, ArrowUp, Disc3, Heart, ListPlus, Mic2, MoreHorizontal, Plus, Trash2 } from 'lucide-react';
+import { ArrowDown, ArrowUp, Disc3, Heart, ListPlus, Mic2, MoreHorizontal, Plus, Radio, Trash2 } from 'lucide-react';
+import { startRadio } from './recs.ts';
 import type { PlaylistDetail, Track } from '../api/types.ts';
 import { Menu, type MenuItem } from '../ui/Menu.tsx';
 import { useLikedIds, usePlaylistActions, usePlaylists, useToggleLike } from './mine.ts';
@@ -44,6 +45,7 @@ export function TrackMenu({ track, inPlaylist, className = '' }: { track: Track;
         ? { label: 'Quitar de Tus me gusta', icon: Heart, onSelect: () => toggle.mutate({ track, liked: false }) }
         : { label: 'Añadir a Tus me gusta', icon: Heart, onSelect: () => toggle.mutate({ track, liked: true }) },
       add,
+      { label: 'Iniciar radio', icon: Radio, onSelect: () => startRadio(track) },
     ];
     if (inPlaylist) {
       const { playlist, index } = inPlaylist;

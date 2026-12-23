@@ -8,4 +8,5 @@ export const E2E_DATA = join(E2E_ROOT, 'data');
 export const E2E_DB = join(E2E_DATA, 'db', 'omniplayer.db');
 export const API_PORT = 4310;
 export const WEB_PORT = 4311;
+export const DEEZER_PORT = 4312;
 export const ADMIN = { email: 'admin@test', password: 'admin-pass-123' };

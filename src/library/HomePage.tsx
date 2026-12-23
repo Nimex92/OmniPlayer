@@ -5,6 +5,10 @@ import { useSession } from '../auth/useSession.ts';
 import { usePlayer } from '../player/store.ts';
 import { useAlbumList, useArtists, useMyRecent, useRecentlyAdded, tracksOfAlbums } from './queries.ts';
 import { AlbumCard, ArtistCard, Shelf } from './Cards.tsx';
+import { CollectionCard, ExternalArtistCard } from './RecsCards.tsx';
+import { MixCover, TopCover, mainArtists } from './PlaylistCover.tsx';
+import { useDiscover, useMix, useRecommendations, useTopTracks } from './recs.ts';
+import { MIX_SOURCE } from './MixPage.tsx';
 import { Cover } from './Cover.tsx';
 import { Loading, Problem } from '../ui/States.tsx';
 
@@ -37,6 +41,11 @@ export function HomePage() {
   const added = useRecentlyAdded(12);
   const artists = useArtists();
   const albums = useAlbumList(500);
+  const mix = useMix();
+  const top = useTopTracks('30d');
+  const recs = useRecommendations();
+  const discover = useDiscover();
+  const playList = usePlayer((s) => s.playList);
 
   // Los accesos rápidos son lo último escuchado, completado con lo último añadido hasta llegar a 8.
   const quick = [...(mine.data ?? []), ...(added.data ?? [])].filter((a, i, all) => all.findIndex((b) => b.id === a.id) === i).slice(0, 8);
@@ -62,6 +71,47 @@ export function HomePage() {
           </li>
         ))}
       </ul>
+      <Shelf title="Hecho para ti" label="Hecho para ti">
+        {[
+          mix.data && mix.data.tracks.length > 0 && (
+            <CollectionCard
+              key="mix"
+              to="/mix"
+              title="Tu mix del día"
+              subtitle={mainArtists(mix.data.tracks)}
+              cover={<MixCover tracks={mix.data.tracks} className="w-full" />}
+              onPlay={() => playList(mix.data.tracks, 0, { source: MIX_SOURCE })}
+            />
+          ),
+          top.data && top.data.length > 0 && (
+            <CollectionCard
+              key="top"
+              to="/mas-escuchado"
+              title="Tus más escuchadas"
+              subtitle="Lo que más has escuchado este mes"
+              cover={<TopCover className="w-full" />}
+              onPlay={() => playList(top.data, 0, { source: { label: 'la lista', name: 'Lo más escuchado', to: '/mas-escuchado' } })}
+            />
+          ),
+        ].filter(Boolean)}
+      </Shelf>
+      {(recs.data?.becauseYouListen ?? []).map((b) => (
+        <Shelf key={b.artist.id} title={`Porque escuchas ${b.artist.name}`} label={`Porque escuchas ${b.artist.name}`}>
+          {b.artists.map((a) => (
+            <ArtistCard key={a.id} artist={a} />
+          ))}
+        </Shelf>
+      ))}
+      <Shelf title="Descubre fuera de tu biblioteca" label="Descubre fuera de tu biblioteca">
+        {(discover.data ?? []).map((a) => (
+          <ExternalArtistCard key={a.deezerId} artist={a} />
+        ))}
+      </Shelf>
+      <Shelf title="Redescubre" label="Redescubre">
+        {(recs.data?.rediscover ?? []).map((a) => (
+          <AlbumCard key={a.id} album={a} />
+        ))}
+      </Shelf>
       <Shelf title="Añadidos hace poco" to="/albumes?orden=recientes" label="Añadidos hace poco">
         {(added.data ?? []).map((a) => (
           <AlbumCard key={a.id} album={a} />

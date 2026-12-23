@@ -22,7 +22,7 @@ test('la ficha de un álbum lista sus pistas en orden', async ({ page }) => {
 });
 
 test('la ficha de un artista tiene sus populares y su discografía', async ({ page }) => {
-  const library = page.getByRole('list', { name: 'Tu biblioteca' });
+  const library = page.getByRole('list', { name: 'Tu biblioteca', exact: true });
   await page.getByRole('button', { name: 'Artistas' }).click();
   await expect(library.getByRole('link', { name: /Hybrid Theory/ })).toHaveCount(0);
   await library.getByRole('link', { name: /Linkin Park/ }).click();

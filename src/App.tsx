@@ -14,6 +14,10 @@ import { SearchPage } from './library/SearchPage.tsx';
 import { HomePage } from './library/HomePage.tsx';
 import { LikedPage } from './library/LikedPage.tsx';
 import { PlaylistPage } from './library/PlaylistPage.tsx';
+import { MixPage } from './library/MixPage.tsx';
+import { TopPage } from './library/TopPage.tsx';
+import { DiscoverArtistPage } from './library/DiscoverArtistPage.tsx';
+import { WishlistPage } from './library/WishlistPage.tsx';
 import { LibraryPage as MyLibraryPage } from './library/LibraryList.tsx';
 import { AdminLayout } from './admin/AdminLayout.tsx';
 import { UsersPage } from './admin/UsersPage.tsx';
@@ -62,6 +66,10 @@ export function App() {
         <Route path="biblioteca" element={<MyLibraryPage />} />
         <Route path="me-gusta" element={<LikedPage />} />
         <Route path="listas/:id" element={<PlaylistPage />} />
+        <Route path="mix" element={<MixPage />} />
+        <Route path="mas-escuchado" element={<TopPage />} />
+        <Route path="descubre/:id" element={<DiscoverArtistPage />} />
+        <Route path="deseos" element={<WishlistPage />} />
         <Route path="artistas" element={<ArtistsPage />} />
         <Route path="artistas/:id" element={<ArtistPage />} />
         <Route path="albumes/:id" element={<AlbumPage />} />

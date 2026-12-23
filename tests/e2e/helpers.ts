@@ -12,7 +12,7 @@ export async function login(page: Page, email = ADMIN.email, password = ADMIN.pa
 
 /** Abre un álbum desde «Tu biblioteca» (la barra lateral). */
 export async function openAlbum(page: Page, title: string) {
-  await page.getByRole('list', { name: 'Tu biblioteca' }).getByRole('link', { name: new RegExp(`^${title}`) }).click();
+  await page.getByRole('list', { name: 'Tu biblioteca', exact: true }).getByRole('link', { name: new RegExp(`^${title}`) }).click();
   await expect(page.getByRole('heading', { level: 1, name: title })).toBeVisible();
 }
 
