@@ -187,3 +187,25 @@ paths:
       responses:
         '200': { description: JPEG, content: { image/jpeg: {} } }
         '404': { $ref: '#/components/responses/NotFound' }
+  /tracks/{id}/stream:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    get:
+      summary: Audio de la pista (admite Range)
+      description: |
+        `original` sirve el archivo tal cual; `light` sirve AAC 160 kbps en M4A (convertido y guardado en caché la
+        primera vez; MP3/AAC de ≤ 192 kbps se sirven siempre originales); `auto` (por defecto) sirve el original si la
+        petición viene de la red de casa o de su IP pública, y la versión ligera si no.
+      parameters:
+        - { name: quality, in: query, schema: { type: string, enum: [original, light, auto], default: auto } }
+        - { name: Range, in: header, schema: { type: string, example: bytes=0- } }
+      responses:
+        '200':
+          description: Archivo entero
+          headers:
+            X-OmniPlayer-Variant: { schema: { type: string, enum: [original, light] }, description: Versión servida }
+            Accept-Ranges: { schema: { type: string } }
+          content: { audio/*: {} }
+        '206': { description: Tramo pedido (Content-Range) }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '416': { description: Rango fuera del archivo }
+        '500': { description: No se ha podido preparar la canción }

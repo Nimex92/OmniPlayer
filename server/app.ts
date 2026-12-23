@@ -5,6 +5,8 @@ import { errorHandler, HttpError } from './http.ts';
 import { makeAuth, type AppEnv } from './auth.ts';
 import type { ScanResult } from './scanner/scan.ts';
 import { libraryRoutes } from './library/routes.ts';
+import { streamRoutes } from './stream/routes.ts';
+import { homePublicIpResolver } from './stream/quality.ts';
 
 export interface AppDeps {
   db: DatabaseSync;
@@ -12,6 +14,8 @@ export interface AppDeps {
   now?: () => number;
   /** Reescaneo de la biblioteca (por defecto, scanLibrary sobre esta base y configuración). */
   scan?: () => Promise<ScanResult>;
+  /** IP pública de casa (por defecto: HOME_PUBLIC_IP o ipify). */
+  homePublicIp?: () => Promise<string | null>;
 }
 
 export function createApp(deps: AppDeps): Hono<AppEnv> {
@@ -21,6 +25,7 @@ export function createApp(deps: AppDeps): Hono<AppEnv> {
   api.get('/health', (c) => c.json({ ok: true }));
   api.route('/', auth.routes);
   api.route('/', libraryRoutes(deps.db, deps.config, auth));
+  api.route('/', streamRoutes(deps.db, deps.config, auth, deps.homePublicIp ?? homePublicIpResolver(deps.config.homePublicIp)));
 
   const app = new Hono<AppEnv>();
   app.onError(errorHandler);
