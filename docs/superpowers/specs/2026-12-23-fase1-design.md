@@ -139,7 +139,7 @@ algo suyo.
 - **Despliegue:** `compose.yaml` como el de OmniReader, con contenedor web (nginx) y contenedor api (Node + ffmpeg),
   red `homelab` y etiquetas de Traefik.
   - Rutas en el servidor: `MUSIC_DIR=/srv/media/media/music` se monta con escritura en `/music`, y
-    `DATA_DIR=/srv/media/musicfy` en `/data` (indicado por Nimex). Dentro, un árbol fijo:
+    `DATA_DIR=/srv/media/omniplayer` en `/data` (indicado por Nimex; antes «musicfy»). Dentro, un árbol fijo:
     `db/` (SQLite y su WAL), `cache/transcodes/` (versiones AAC), `cache/covers/` (miniaturas),
     `uploads/` (trozos de subida a medias) y `backups/` (copias `VACUUM INTO`). Nada pesado va al disco raíz.
   - El contenedor api corre como uid/gid 1000, para que los archivos subidos sean de `nimex` y Jellyfin los siga
