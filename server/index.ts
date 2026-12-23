@@ -4,6 +4,7 @@ import { openDatabase } from './db.ts';
 import { createApp } from './app.ts';
 import { bootstrapAdmin } from './auth.ts';
 import { scanLibrary } from './scanner/scan.ts';
+import { cleanStaleUploads } from './admin/uploads.ts';
 
 /**
  * Servidor de OmniPlayer. Variables de entorno: ver server/config.ts y README.md.
@@ -21,6 +22,7 @@ const scan = async () => {
 };
 const scanQuietly = () => void scan().catch((e) => console.error('No se ha podido escanear la biblioteca:', e));
 scanQuietly();
+void cleanStaleUploads(config);
 setInterval(scanQuietly, 60 * 60_000).unref();
 
 const app = createApp({ db, config, scan });

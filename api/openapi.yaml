@@ -329,3 +329,44 @@ paths:
       summary: Archivos con problemas (sin etiquetas, no se puede leer, duplicado)
       responses:
         '200': { description: OK, content: { application/json: { schema: { type: object, properties: { items: { type: array, items: { type: object, properties: { path: { type: string }, problem: { type: string } } } } } } } } }
+  /admin/uploads:
+    post:
+      summary: Empezar (o retomar) la subida de un archivo
+      description: El mismo administrador, la misma ruta relativa y el mismo tamaño retoman la subida donde se quedó.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [name, relativePath, size], properties: { name: { type: string }, relativePath: { type: string }, size: { type: integer } } }
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { type: object, properties: { id: { type: string }, received: { type: integer } } } } } }
+  /admin/uploads/{id}:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    put:
+      summary: Enviar un trozo (como mucho 8 MiB) en la posición `offset`
+      parameters: [{ name: offset, in: query, required: true, schema: { type: integer } }]
+      requestBody: { required: true, content: { application/octet-stream: {} } }
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { type: object, properties: { received: { type: integer } } } } } }
+        '409': { description: El offset no coincide con lo recibido (devuelve `received`) }
+        '413': { description: Trozo demasiado grande }
+    delete:
+      summary: Cancelar la subida
+      responses: { '204': { description: OK } }
+  /admin/uploads/{id}/complete:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    post:
+      summary: Colocar el archivo en la biblioteca (Artista/Álbum/nombre, o _sin_identificar) e indexarlo
+      responses:
+        '200':
+          description: Resultado
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status: { type: string, enum: [added, duplicate, rejected] }
+                  path: { type: string }
+                  trackId: { type: string }
+                  reason: { type: string }
+        '409': { description: Falta parte del archivo }
