@@ -209,3 +209,35 @@ paths:
         '404': { $ref: '#/components/responses/NotFound' }
         '416': { description: Rango fuera del archivo }
         '500': { description: No se ha podido preparar la canción }
+  /plays:
+    post:
+      summary: Empieza una escucha
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [trackId, startedAt]
+              properties:
+                trackId: { type: string }
+                startedAt: { type: integer, description: ms desde 1970 }
+                client: { type: string, description: 'web, android, android-auto…', default: web }
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { type: object, properties: { id: { type: integer } } } } } }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /plays/{id}:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    patch:
+      summary: Actualiza una escucha propia (al terminar, saltar o cerrar)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [msPlayed]
+              properties: { msPlayed: { type: integer, minimum: 0 }, completed: { type: boolean } }
+      responses:
+        '204': { description: OK }
+        '404': { $ref: '#/components/responses/NotFound' }

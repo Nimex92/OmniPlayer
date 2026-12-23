@@ -6,6 +6,7 @@ import { makeAuth, type AppEnv } from './auth.ts';
 import type { ScanResult } from './scanner/scan.ts';
 import { libraryRoutes } from './library/routes.ts';
 import { streamRoutes } from './stream/routes.ts';
+import { playRoutes } from './plays/routes.ts';
 import { homePublicIpResolver } from './stream/quality.ts';
 
 export interface AppDeps {
@@ -26,6 +27,7 @@ export function createApp(deps: AppDeps): Hono<AppEnv> {
   api.route('/', auth.routes);
   api.route('/', libraryRoutes(deps.db, deps.config, auth));
   api.route('/', streamRoutes(deps.db, deps.config, auth, deps.homePublicIp ?? homePublicIpResolver(deps.config.homePublicIp)));
+  api.route('/', playRoutes(deps.db, auth));
 
   const app = new Hono<AppEnv>();
   app.onError(errorHandler);
