@@ -1,6 +1,6 @@
 # OmniPlayer — Diseño de la fase 1 (web)
 
-Fecha: 2026-12-23 · Estado: borrador para aprobar
+Fecha: 2026-12-23 · Estado: aprobado por Nimex el 2026-12-23
 
 ## Para qué y por qué
 
@@ -139,8 +139,9 @@ algo suyo.
 - **Despliegue:** `compose.yaml` como el de OmniReader, con contenedor web (nginx) y contenedor api (Node + ffmpeg),
   red `homelab` y etiquetas de Traefik.
   - Rutas en el servidor: `MUSIC_DIR=/srv/media/media/music` se monta con escritura en `/music`, y
-    `DATA_DIR=/srv/media/omniplayer/data` (base de datos, caché de conversiones y carátulas, trozos de subida a
-    medias) en `/data`. Nada pesado va al disco raíz.
+    `DATA_DIR=/srv/media/musicfy` en `/data` (indicado por Nimex). Dentro, un árbol fijo:
+    `db/` (SQLite y su WAL), `cache/transcodes/` (versiones AAC), `cache/covers/` (miniaturas),
+    `uploads/` (trozos de subida a medias) y `backups/` (copias `VACUUM INTO`). Nada pesado va al disco raíz.
   - El contenedor api corre como uid/gid 1000, para que los archivos subidos sean de `nimex` y Jellyfin los siga
     leyendo.
   - Los nombres de contenedor llevan el prefijo `omniplayer-`, porque la red `homelab` es compartida.
