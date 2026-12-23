@@ -8,7 +8,7 @@ test('la portada muestra los álbumes con su carátula', async ({ page }) => {
   await expect(grid.getByRole('listitem')).toHaveCount(4);
   const hybrid = grid.getByRole('link', { name: /Hybrid Theory/ });
   await expect(hybrid).toBeVisible();
-  const img = hybrid.getByRole('img');
+  const img = grid.getByRole('listitem').filter({ hasText: 'Hybrid Theory' }).locator('img');
   await expect(img).toHaveJSProperty('complete', true);
   expect(await img.evaluate((i: HTMLImageElement) => i.naturalWidth)).toBeGreaterThan(0);
 });

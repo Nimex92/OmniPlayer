@@ -65,7 +65,7 @@ export function UsersPage() {
             <label htmlFor="invite-role" className="text-sm font-medium text-haze">
               Rol
             </label>
-            <select id="invite-role" name="role" className="rounded-xl border border-line bg-plum px-4 py-3">
+            <select id="invite-role" name="role" className="rounded-xl border border-line bg-plum-2 px-4 py-3">
               <option value="user">Familia</option>
               <option value="admin">Administrador</option>
             </select>
@@ -99,7 +99,7 @@ export function UsersPage() {
           <h2 className="mb-3 text-xl font-bold">Invitaciones pendientes</h2>
           <ul aria-label="Invitaciones pendientes" className="flex flex-col gap-2">
             {q.data.invites.map((i) => (
-              <li key={i.id} className="flex items-center justify-between gap-4 rounded-xl bg-plum px-4 py-3">
+              <li key={i.id} className="flex items-center justify-between gap-4 rounded-xl bg-plum-2 px-4 py-3">
                 <span className="min-w-0">
                   <span className="block truncate font-medium">{i.email}</span>
                   <span className="block text-sm text-haze">
@@ -120,7 +120,7 @@ export function UsersPage() {
           <h2 className="mb-3 text-xl font-bold">Cuentas</h2>
           <ul aria-label="Cuentas" className="flex flex-col gap-2">
             {q.data.users.map((u) => (
-              <li key={u.id} className={`flex flex-col gap-3 rounded-xl bg-plum px-4 py-3 sm:flex-row sm:items-center ${u.disabled ? 'opacity-60' : ''}`}>
+              <li key={u.id} className={`flex flex-col gap-3 rounded-xl bg-plum-2 px-4 py-3 sm:flex-row sm:items-center ${u.disabled ? 'opacity-60' : ''}`}>
                 <span className="min-w-0 flex-1">
                   <span className="block truncate font-medium">
                     {u.name} {u.id === me?.id && <span className="text-sm text-haze">(tú)</span>}

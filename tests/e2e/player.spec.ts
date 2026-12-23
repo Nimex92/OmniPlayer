@@ -88,3 +88,28 @@ test('la carátula de la barra del reproductor es pequeña y se ven título y ar
   expect(box.height).toBeLessThanOrEqual(56);
   await expect(dock.getByText('Linkin Park', { exact: true })).toBeVisible();
 });
+
+test('el volumen cambia el del audio y se recuerda al recargar', async ({ page }) => {
+  await page.getByRole('link', { name: /Hybrid Theory/ }).click();
+  await page.getByRole('list', { name: 'Canciones' }).getByRole('button').first().click();
+  const volume = page.getByRole('slider', { name: 'Volumen' });
+  await volume.fill('0.3');
+  await expect.poll(() => page.evaluate(() => (document.getElementById('omniplayer-audio') as HTMLAudioElement).volume)).toBeCloseTo(0.3, 2);
+  await page.getByRole('button', { name: 'Silenciar' }).click();
+  await expect.poll(() => page.evaluate(() => (document.getElementById('omniplayer-audio') as HTMLAudioElement).muted)).toBe(true);
+  await page.reload(); // seguimos en la página del álbum
+  await page.getByRole('list', { name: 'Canciones' }).getByRole('button').first().click();
+  // Sigue en silencio (la barra marca 0) y al quitarlo vuelve al volumen de antes.
+  await expect(page.getByRole('slider', { name: 'Volumen' })).toHaveValue('0');
+  await page.getByRole('button', { name: 'Quitar silencio' }).click();
+  await expect(page.getByRole('slider', { name: 'Volumen' })).toHaveValue('0.3');
+  await expect.poll(() => page.evaluate(() => (document.getElementById('omniplayer-audio') as HTMLAudioElement).volume)).toBeCloseTo(0.3, 2);
+});
+
+test('el ▶ de la tarjeta de un álbum lo pone a sonar sin abrirlo', async ({ page }) => {
+  const card = page.getByRole('list', { name: 'Álbumes' }).getByRole('listitem').filter({ hasText: 'Hybrid Theory' });
+  await card.hover();
+  await card.getByRole('button', { name: 'Reproducir Hybrid Theory' }).click();
+  await expect(page).toHaveURL('/');
+  await expect(page.getByRole('region', { name: 'Reproductor' })).toContainText('Linkin Park');
+});

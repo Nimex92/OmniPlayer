@@ -11,6 +11,14 @@ const readQuality = (): Quality => {
   return v === 'original' || v === 'light' ? v : 'auto';
 };
 
+const VOLUME_KEY = 'op.volume';
+const MUTED_KEY = 'op.muted';
+const readVolume = (): number => {
+  const v = Number(typeof localStorage !== 'undefined' ? localStorage.getItem(VOLUME_KEY) : NaN);
+  return Number.isFinite(v) && v >= 0 && v <= 1 && localStorage.getItem(VOLUME_KEY) !== null ? v : 1;
+};
+const readMuted = () => typeof localStorage !== 'undefined' && localStorage.getItem(MUTED_KEY) === '1';
+
 export interface PlayerState {
   queue: Queue | null;
   current: Track | null;
@@ -18,6 +26,9 @@ export interface PlayerState {
   positionMs: number;
   durationMs: number;
   quality: Quality;
+  /** Volumen de 0 a 1 (en iPhone lo manda el botón del teléfono y esto no hace nada). */
+  volume: number;
+  muted: boolean;
   expanded: boolean;
   notice: string | null;
   playList: (tracks: Track[], startIndex?: number, opts?: { shuffle?: boolean }) => void;
@@ -26,6 +37,8 @@ export interface PlayerState {
   prev: () => void;
   seek: (ms: number) => void;
   setQuality: (q: Quality) => void;
+  setVolume: (v: number) => void;
+  toggleMute: () => void;
   toggleShuffle: () => void;
   cycleRepeat: () => void;
   setExpanded: (v: boolean) => void;
@@ -51,6 +64,8 @@ export const usePlayer = create<PlayerState>((set, get) => {
     positionMs: 0,
     durationMs: 0,
     quality: readQuality(),
+    volume: readVolume(),
+    muted: readMuted(),
     expanded: false,
     notice: null,
 
@@ -77,6 +92,21 @@ export const usePlayer = create<PlayerState>((set, get) => {
     setQuality: (quality) => {
       localStorage.setItem(QUALITY_KEY, quality);
       set({ quality }); // se aplica desde la siguiente canción, sin cortar la actual
+    },
+    setVolume: (v) => {
+      const volume = Math.min(1, Math.max(0, v));
+      localStorage.setItem(VOLUME_KEY, String(volume));
+      // Subir el volumen quita el silencio, como en cualquier reproductor.
+      const muted = volume > 0 ? false : get().muted;
+      localStorage.setItem(MUTED_KEY, muted ? '1' : '0');
+      set({ volume, muted });
+      engine.setVolume(volume, muted);
+    },
+    toggleMute: () => {
+      const muted = !get().muted;
+      localStorage.setItem(MUTED_KEY, muted ? '1' : '0');
+      set({ muted });
+      engine.setVolume(get().volume, muted);
     },
     toggleShuffle: () => {
       const q = get().queue;

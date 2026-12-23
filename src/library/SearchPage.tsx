@@ -25,7 +25,7 @@ export function SearchPage() {
   const empty = r.data && !r.data.artists.length && !r.data.albums.length && !r.data.tracks.length;
   return (
     <section>
-      <h1 className="mb-6 text-3xl font-bold md:text-4xl">Buscar</h1>
+      <h1 className="mt-2 mb-6 text-3xl font-bold md:mt-6 md:text-4xl">Buscar</h1>
       <div className="relative mb-8 max-w-xl">
         <Search className="pointer-events-none absolute top-1/2 left-4 size-5 -translate-y-1/2 text-haze" aria-hidden />
         <input
@@ -35,7 +35,7 @@ export function SearchPage() {
           value={text}
           onChange={(e) => setText(e.target.value)}
           autoFocus
-          className="w-full rounded-full border border-line bg-plum py-3 pr-4 pl-12 text-fog placeholder:text-haze/70 focus:border-orchid focus:outline-none"
+          className="w-full rounded-full border border-line bg-plum-2 py-3 pr-4 pl-12 text-fog placeholder:text-haze/70 focus:border-orchid focus:outline-none"
         />
       </div>
       {r.isError && <Problem error={r.error} />}
@@ -48,7 +48,7 @@ export function SearchPage() {
               <ul aria-label="Artistas" className="flex flex-wrap gap-3">
                 {r.data.artists.map((a) => (
                   <li key={a.id}>
-                    <Link to={`/artistas/${a.id}`} className="flex items-center gap-3 rounded-full bg-plum py-1.5 pr-5 pl-1.5 hover:bg-plum-2">
+                    <Link to={`/artistas/${a.id}`} className="flex items-center gap-3 rounded-full bg-plum-2 py-1.5 pr-5 pl-1.5 hover:bg-plum-3">
                       <Cover trackId={a.coverTrackId} alt="" className="size-10 rounded-full" />
                       <span className="font-semibold">{a.name}</span>
                     </Link>

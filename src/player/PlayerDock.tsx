@@ -1,11 +1,17 @@
-import { useEffect } from 'react';
+import { useEffect, type CSSProperties } from 'react';
+import { Maximize2 } from 'lucide-react';
 import { usePlayer } from './store.ts';
 import { Cover } from '../library/Cover.tsx';
-import { Next, PlayPause, Prev } from './Controls.tsx';
+import { Next, PlayPause, Prev, RepeatButton, ShuffleButton } from './Controls.tsx';
 import { Seek } from './Seek.tsx';
+import { VolumeControl } from './Volume.tsx';
 import { NowPlaying } from './NowPlaying.tsx';
+import { useCoverColor } from '../ui/coverColor.ts';
 
-/** Minirreproductor fijo abajo (encima de la navegación en el móvil). */
+/**
+ * Escritorio: franja de abajo en tres zonas (canción, controles con la barra, volumen).
+ * Móvil: minirreproductor flotante teñido con el color de la portada, encima de la navegación.
+ */
 export function PlayerDock() {
   const track = usePlayer((s) => s.current);
   const pos = usePlayer((s) => s.positionMs);
@@ -14,6 +20,7 @@ export function PlayerDock() {
   const setExpanded = usePlayer((s) => s.setExpanded);
   const notice = usePlayer((s) => s.notice);
   const setNotice = usePlayer((s) => s.patch);
+  const color = useCoverColor(track?.hasCover ? track.id : null);
 
   useEffect(() => {
     if (!notice) return;
@@ -27,36 +34,51 @@ export function PlayerDock() {
     <>
       <section
         aria-label="Reproductor"
-        className="fixed inset-x-2 bottom-[calc(4rem+env(safe-area-inset-bottom))] z-30 overflow-hidden rounded-2xl border border-line/70 bg-plum/95 shadow-2xl shadow-black/40 backdrop-blur md:inset-x-0 md:bottom-0 md:rounded-none md:border-x-0 md:border-b-0"
+        style={{ '--tint': color } as CSSProperties}
+        className="fixed inset-x-2 bottom-[calc(4.25rem+env(safe-area-inset-bottom))] z-30 overflow-hidden rounded-lg bg-[color-mix(in_oklab,var(--tint)_75%,var(--color-ink))] shadow-xl shadow-black/50 md:static md:col-span-2 md:overflow-visible md:rounded-none md:bg-ink md:shadow-none"
       >
         {notice && (
-          <p role="status" className="bg-orchid/20 px-4 py-2 text-sm">
+          <p role="status" className="bg-orchid/25 px-4 py-2 text-sm md:absolute md:inset-x-0 md:bottom-full md:mx-2 md:rounded-t-lg">
             {notice}
           </p>
         )}
-        {/* Móvil: progreso fino arriba */}
-        <div className="h-0.5 bg-line md:hidden" aria-hidden>
-          <div className="bg-brand h-full" style={{ width: `${pct}%` }} />
-        </div>
-        <div className="flex items-center gap-3 p-2 md:grid md:grid-cols-[1fr_minmax(0,32rem)_1fr] md:px-6 md:py-3">
+        <div className="flex items-center gap-2 p-2 md:grid md:h-[4.5rem] md:grid-cols-[minmax(0,1fr)_minmax(0,40rem)_minmax(0,1fr)] md:gap-4 md:px-2 md:py-0">
           <button type="button" onClick={() => setExpanded(true)} aria-label="Abrir reproductor" className="flex min-w-0 flex-1 items-center gap-3 text-left">
-            <Cover trackId={track.hasCover ? track.id : null} alt="" className="size-12 shrink-0 rounded-lg" />
+            <Cover trackId={track.hasCover ? track.id : null} alt="" className="size-10 shrink-0 rounded md:size-14" />
             <span className="min-w-0">
-              <span className="block truncate font-semibold">{track.title}</span>
-              <span className="block truncate text-sm text-haze">{track.artist}</span>
+              <span className="block truncate text-sm font-semibold md:text-[15px]">{track.title}</span>
+              <span className="block truncate text-xs text-fog/70 md:text-sm md:text-haze">{track.artist}</span>
             </span>
           </button>
-          <div className="flex items-center gap-1 md:flex-col md:gap-1">
-            <div className="flex items-center gap-1 md:gap-3">
-              <Prev className="hidden size-11 md:grid" />
-              <PlayPause />
-              <Next />
-            </div>
-            <div className="hidden w-full md:block">
-              <Seek />
-            </div>
+
+          {/* Móvil: reproducir y siguiente, sin círculo */}
+          <div className="flex items-center md:hidden">
+            <PlayPause size="plain" />
+            <Next className="size-10 text-fog" />
           </div>
-          <span className="hidden md:block" />
+
+          {/* Escritorio: controles y barra */}
+          <div className="hidden flex-col items-center gap-1 md:flex">
+            <div className="flex items-center gap-4">
+              <ShuffleButton className="size-8" />
+              <Prev className="size-8 text-haze hover:text-fog" />
+              <PlayPause size="bar" />
+              <Next className="size-8 text-haze hover:text-fog" />
+              <RepeatButton className="size-8" />
+            </div>
+            <Seek inline />
+          </div>
+
+          <div className="hidden items-center justify-end gap-2 pr-2 md:flex">
+            <VolumeControl />
+            <button type="button" onClick={() => setExpanded(true)} aria-label="Ampliar reproductor" className="grid size-8 place-items-center text-haze hover:text-fog">
+              <Maximize2 className="size-4" aria-hidden />
+            </button>
+          </div>
+        </div>
+        {/* Móvil: progreso finísimo en el borde de abajo */}
+        <div className="absolute inset-x-2 bottom-0 h-0.5 rounded-full bg-fog/20 md:hidden" aria-hidden>
+          <div className="h-full rounded-full bg-fog" style={{ width: `${pct}%` }} />
         </div>
       </section>
       {expanded && <NowPlaying />}

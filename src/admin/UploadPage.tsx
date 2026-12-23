@@ -113,7 +113,7 @@ export function UploadPage() {
           <p className="mb-3 text-sm text-haze" role="status">
             {active ? `Subiendo: ${mb(sent)} de ${mb(total)}.` : `Terminado: ${items.length} ${items.length === 1 ? 'archivo' : 'archivos'}.`} Si se corta, vuelve a elegir los mismos archivos y seguirá donde se quedó.
           </p>
-          <ul aria-label="Subidas" className="flex flex-col divide-y divide-line/60 rounded-xl bg-plum">
+          <ul aria-label="Subidas" className="flex flex-col divide-y divide-line/60 rounded-xl bg-plum-2">
             {items.map((i) => (
               <li key={i.key} className="px-4 py-3">
                 <div className="flex items-baseline justify-between gap-4">

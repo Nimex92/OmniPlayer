@@ -13,7 +13,7 @@ export function AlbumsPage() {
     if (!el) return;
     const io = new IntersectionObserver((entries) => {
       if (entries[0]?.isIntersecting && hasNextPage && !isFetchingNextPage) void fetchNextPage();
-    }, { rootMargin: '600px' });
+    }, { root: el.closest('[data-scroll]'), rootMargin: '600px' });
     io.observe(el);
     return () => io.disconnect();
   }, [hasNextPage, isFetchingNextPage, fetchNextPage]);
@@ -22,7 +22,7 @@ export function AlbumsPage() {
   const total = q.data?.pages[0]?.total;
   return (
     <section>
-      <div className="mb-6 flex items-baseline justify-between gap-4">
+      <div className="mt-2 mb-6 flex items-baseline justify-between gap-4 md:mt-6">
         <h1 className="text-3xl font-bold md:text-4xl">Álbumes</h1>
         {total != null && <span className="text-sm text-haze">{total} en la biblioteca</span>}
       </div>

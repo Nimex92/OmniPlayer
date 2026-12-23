@@ -9,7 +9,7 @@ export function Field({ label, ...props }: { label: string } & InputHTMLAttribut
       </label>
       <input
         id={id}
-        className="rounded-xl border border-line bg-plum px-4 py-3 text-fog placeholder:text-haze/60 focus:border-orchid focus:outline-none"
+        className="rounded-xl border border-line bg-plum-2 px-4 py-3 text-fog placeholder:text-haze/60 focus:border-orchid focus:outline-none"
         {...props}
       />
     </div>

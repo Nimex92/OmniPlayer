@@ -59,7 +59,7 @@ export function LibraryPage() {
         {!!problems.data?.items.length && (
           <>
             <p className="mb-3 text-sm text-haze">Suenan igual, pero se muestran con el nombre del archivo o están repetidos. En una fase futura podrás corregirlos desde aquí.</p>
-            <ul aria-label="Archivos con problemas" className="flex flex-col divide-y divide-line/60 rounded-xl bg-plum">
+            <ul aria-label="Archivos con problemas" className="flex flex-col divide-y divide-line/60 rounded-xl bg-plum-2">
               {problems.data.items.map((p) => (
                 <li key={`${p.path}-${p.problem}`} className="flex items-center justify-between gap-4 px-4 py-2.5 text-sm">
                   <span className="min-w-0 truncate">{p.path}</span>

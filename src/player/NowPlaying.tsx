@@ -7,6 +7,7 @@ import { Next, PlayPause, Prev, RepeatButton, ShuffleButton } from './Controls.t
 import { Seek } from './Seek.tsx';
 import { QualitySetting } from './QualitySetting.tsx';
 import { Waves } from './Waves.tsx';
+import { useCoverColor } from '../ui/coverColor.ts';
 
 /** Reproductor a pantalla completa. */
 export function NowPlaying() {
@@ -14,6 +15,7 @@ export function NowPlaying() {
   const isPlaying = usePlayer((s) => s.isPlaying);
   const setExpanded = usePlayer((s) => s.setExpanded);
   const ref = useRef<HTMLDialogElement>(null);
+  const color = useCoverColor(track?.hasCover ? track.id : null);
 
   useEffect(() => {
     const d = ref.current;
@@ -27,6 +29,7 @@ export function NowPlaying() {
       aria-label="Reproduciendo"
       onClose={() => setExpanded(false)}
       className="m-0 h-dvh max-h-none w-screen max-w-none bg-ink p-0 text-fog backdrop:bg-ink"
+      style={{ backgroundImage: `linear-gradient(180deg, ${color} 0%, color-mix(in oklab, ${color} 40%, var(--color-ink)) 45%, var(--color-ink) 100%)` }}
     >
       <div className="mx-auto flex min-h-full max-w-md flex-col px-6 pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1.5rem,env(safe-area-inset-bottom))]">
         <div className="flex items-center justify-between">
@@ -41,7 +44,7 @@ export function NowPlaying() {
           <div className="h-40 opacity-90">
             <Waves playing={isPlaying} />
           </div>
-          <Cover trackId={track.hasCover ? track.id : null} alt={`Carátula de ${track.album}`} size={600} className="w-full max-w-72 rounded-2xl shadow-2xl shadow-violet/25" />
+          <Cover trackId={track.hasCover ? track.id : null} alt={`Carátula de ${track.album}`} size={600} className="w-full max-w-72 rounded-lg shadow-[0_12px_48px_rgb(0_0_0/0.6)]" />
         </div>
 
         <div className="min-w-0">
@@ -63,9 +66,9 @@ export function NowPlaying() {
 
         <div className="mt-4 flex items-center justify-between">
           <ShuffleButton />
-          <Prev className="size-14" />
+          <Prev className="size-14 text-fog" />
           <PlayPause size="lg" />
-          <Next className="size-14" />
+          <Next className="size-14 text-fog" />
           <RepeatButton />
         </div>
 

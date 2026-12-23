@@ -32,6 +32,8 @@ function audio(): HTMLAudioElement {
   el.preload = 'auto';
   el.setAttribute('playsinline', '');
   document.body.append(el);
+  el.volume = state().volume;
+  el.muted = state().muted;
 
   el.addEventListener('playing', () => {
     state().patch({ isPlaying: true });
@@ -187,6 +189,11 @@ export const engine = {
   },
   pause() {
     audio().pause();
+  },
+  setVolume(volume: number, muted: boolean) {
+    const a = audio();
+    a.volume = volume;
+    a.muted = muted;
   },
   stop() {
     const a = audio();
