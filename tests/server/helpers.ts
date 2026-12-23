@@ -1,0 +1,53 @@
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { loadConfig, type Config } from '../../server/config.ts';
+import { openDatabase, type Role } from '../../server/db.ts';
+import { createApp, type AppDeps } from '../../server/app.ts';
+import { hashPassword, newId } from '../../server/security.ts';
+
+export const PASSWORD = 'password-123';
+
+export function tmpDir(): string {
+  return mkdtempSync(join(tmpdir(), 'omniplayer-'));
+}
+
+export interface TestAppOptions extends Partial<Omit<AppDeps, 'db' | 'config'>> {
+  env?: Record<string, string>;
+  musicDir?: string;
+}
+
+export function makeTestApp(opts: TestAppOptions = {}) {
+  const config: Config = loadConfig({ DATA_DIR: tmpDir(), MUSIC_DIR: opts.musicDir ?? tmpDir(), PUBLIC_URL: 'https://musica.test', ...opts.env });
+  const db = openDatabase(config.dbPath);
+  const { env: _env, musicDir: _m, ...rest } = opts;
+  const app = createApp({ db, config, ...rest });
+
+  const request = (path: string, init: RequestInit & { token?: string; json?: unknown } = {}) => {
+    const headers = new Headers(init.headers);
+    if (init.token) headers.set('authorization', `Bearer ${init.token}`);
+    let body = init.body;
+    if (init.json !== undefined) {
+      headers.set('content-type', 'application/json');
+      body = JSON.stringify(init.json);
+    }
+    return app.request(path, { ...init, headers, body });
+  };
+
+  const login = async (email: string, password = PASSWORD): Promise<string> => {
+    const res = await request('/api/v1/auth/login', { method: 'POST', json: { email, password } });
+    if (res.status !== 200) throw new Error(`login ${res.status}`);
+    return ((await res.json()) as { token: string }).token;
+  };
+
+  let n = 0;
+  const createUser = async (role: Role = 'user', email = `u${++n}@test`): Promise<{ id: string; email: string; token: string }> => {
+    const id = newId();
+    db.prepare('INSERT INTO users (id, email, name, role, password_hash, created_at) VALUES (?, ?, ?, ?, ?, ?)').run(
+      id, email, email.split('@')[0]!, role, await hashPassword(PASSWORD), Date.now(),
+    );
+    return { id, email, token: await login(email) };
+  };
+
+  return { app, db, config, request, login, createUser };
+}

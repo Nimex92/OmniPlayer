@@ -1,0 +1,102 @@
+openapi: 3.1.0
+info:
+  title: OmniPlayer API
+  version: 1.0.0
+  description: |
+    API del servidor de OmniPlayer. La usan la web y, más adelante, la app de Android.
+    Autenticación: cookie `op_session` (web) o cabecera `Authorization: Bearer <token>` (apps).
+    Los errores devuelven `{ "error": "mensaje en español" }`.
+servers:
+  - url: /api/v1
+security:
+  - cookieAuth: []
+  - bearerAuth: []
+components:
+  securitySchemes:
+    cookieAuth: { type: apiKey, in: cookie, name: op_session }
+    bearerAuth: { type: http, scheme: bearer }
+  schemas:
+    Error:
+      type: object
+      required: [error]
+      properties: { error: { type: string } }
+    User:
+      type: object
+      required: [id, email, name, role]
+      properties:
+        id: { type: string }
+        email: { type: string }
+        name: { type: string }
+        role: { type: string, enum: [admin, user] }
+    Session:
+      type: object
+      required: [token, user]
+      properties:
+        token: { type: string, description: Token de sesión (para Bearer). La web usa la cookie. }
+        user: { $ref: '#/components/schemas/User' }
+  responses:
+    Unauthorized:
+      description: Sin sesión válida.
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+    Forbidden:
+      description: Solo para administradores.
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+    NotFound:
+      description: No existe.
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+paths:
+  /health:
+    get:
+      summary: Comprobación de vida
+      security: []
+      responses: { '200': { description: OK } }
+  /auth/login:
+    post:
+      summary: Iniciar sesión
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, password]
+              properties: { email: { type: string }, password: { type: string } }
+      responses:
+        '200': { description: Sesión iniciada (también pone la cookie), content: { application/json: { schema: { $ref: '#/components/schemas/Session' } } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '429': { description: Demasiados intentos }
+  /auth/logout:
+    post:
+      summary: Cerrar la sesión actual
+      responses: { '200': { description: OK } }
+  /auth/me:
+    get:
+      summary: Usuario de la sesión
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { type: object, properties: { user: { $ref: '#/components/schemas/User' } } } } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /auth/invite/{token}:
+    parameters:
+      - { name: token, in: path, required: true, schema: { type: string } }
+    get:
+      summary: Datos de una invitación
+      security: []
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { type: object, properties: { email: { type: string }, role: { type: string } } } } } }
+        '404': { $ref: '#/components/responses/NotFound' }
+    post:
+      summary: Aceptar la invitación y crear la cuenta
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, password]
+              properties: { name: { type: string }, password: { type: string, minLength: 8 } }
+      responses:
+        '200': { description: Cuenta creada y sesión iniciada, content: { application/json: { schema: { $ref: '#/components/schemas/Session' } } } }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: Ya existe una cuenta con ese correo }
