@@ -17,7 +17,7 @@ export function AlbumPage() {
   return (
     <article>
       <header className="mb-8 flex flex-col gap-6 sm:flex-row sm:items-end">
-        <Cover trackId={album.coverTrackId} alt={`Carátula de ${album.title}`} size={600} className="max-w-64 shadow-2xl shadow-violet/20 sm:w-56" />
+        <Cover trackId={album.coverTrackId} alt={`Carátula de ${album.title}`} size={600} className="w-full max-w-64 rounded-xl shadow-2xl shadow-violet/20 sm:w-56" />
         <div className="min-w-0">
           <h1 className="text-3xl font-bold md:text-5xl">{album.title}</h1>
           <p className="mt-2 text-haze">

@@ -8,7 +8,7 @@ export function AlbumGrid({ albums, showArtist = true }: { albums: Album[]; show
       {albums.map((a) => (
         <li key={a.id}>
           <Link to={`/albumes/${a.id}`} className="group block">
-            <Cover trackId={a.coverTrackId} alt={`Carátula de ${a.title}`} className="shadow-lg shadow-black/30 transition group-hover:brightness-110" />
+            <Cover trackId={a.coverTrackId} alt={`Carátula de ${a.title}`} className="w-full rounded-xl shadow-lg shadow-black/30 transition group-hover:brightness-110" />
             <span className="mt-2 block truncate font-semibold">{a.title}</span>
             <span className="block truncate text-sm text-haze">
               {showArtist ? a.artist : (a.year ?? '')}

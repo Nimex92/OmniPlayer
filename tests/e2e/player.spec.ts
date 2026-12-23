@@ -76,3 +76,15 @@ test('mientras suena una canción se prepara la siguiente', async ({ page }) => 
   await rows.first().click();
   await prefetch;
 });
+
+test('la carátula de la barra del reproductor es pequeña y se ven título y artista', async ({ page }) => {
+  await page.getByRole('link', { name: /Hybrid Theory/ }).click();
+  await page.getByRole('list', { name: 'Canciones' }).getByRole('button').first().click();
+  const dock = page.getByRole('region', { name: 'Reproductor' });
+  const cover = dock.getByRole('button', { name: 'Abrir reproductor' }).locator('img');
+  await expect(cover).toBeVisible();
+  const box = (await cover.boundingBox())!;
+  expect(box.width).toBeLessThanOrEqual(56);
+  expect(box.height).toBeLessThanOrEqual(56);
+  await expect(dock.getByText('Linkin Park', { exact: true })).toBeVisible();
+});
