@@ -37,6 +37,10 @@ test('un usuario desactivado durante la sesión vuelve a entrar al navegar', asy
   await login(page, 'temporal@test', ADMIN.password);
   d.prepare("UPDATE users SET disabled = 1 WHERE id = 'tmp1'").run();
   d.close();
-  await page.getByRole('link', { name: 'Artistas' }).first().click();
-  await expect(page).toHaveURL(/\/entrar/);
+  // Navegación dentro de la app (sin recargar). Puede que otra petición ya haya mandado a «Entrar»: vale igual.
+  await page.evaluate(() => {
+    history.pushState({}, '', '/artistas');
+    dispatchEvent(new PopStateEvent('popstate'));
+  });
+  await expect(page).toHaveURL(/\/entrar\?volver=%2Fartistas/);
 });
