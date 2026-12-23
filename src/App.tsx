@@ -8,6 +8,9 @@ import { InvitePage } from './auth/InvitePage.tsx';
 import { Layout } from './ui/Layout.tsx';
 import { AlbumsPage } from './library/AlbumsPage.tsx';
 import { ArtistsPage } from './library/ArtistsPage.tsx';
+import { ArtistPage } from './library/ArtistPage.tsx';
+import { AlbumPage } from './library/AlbumPage.tsx';
+import { SearchPage } from './library/SearchPage.tsx';
 
 /** Si la API responde 401 (sesión caducada o cuenta desactivada), a «Entrar» sin tocar la cola del reproductor. */
 function useUnauthorizedRedirect() {
@@ -48,6 +51,9 @@ export function App() {
       >
         <Route index element={<AlbumsPage />} />
         <Route path="artistas" element={<ArtistsPage />} />
+        <Route path="artistas/:id" element={<ArtistPage />} />
+        <Route path="albumes/:id" element={<AlbumPage />} />
+        <Route path="buscar" element={<SearchPage />} />
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
