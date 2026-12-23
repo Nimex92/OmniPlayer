@@ -11,6 +11,8 @@ import { ArtistsPage } from './library/ArtistsPage.tsx';
 import { ArtistPage } from './library/ArtistPage.tsx';
 import { AlbumPage } from './library/AlbumPage.tsx';
 import { SearchPage } from './library/SearchPage.tsx';
+import { HomePage } from './library/HomePage.tsx';
+import { LibraryPage as MyLibraryPage } from './library/LibraryList.tsx';
 import { AdminLayout } from './admin/AdminLayout.tsx';
 import { UsersPage } from './admin/UsersPage.tsx';
 import { LibraryPage } from './admin/LibraryPage.tsx';
@@ -53,7 +55,9 @@ export function App() {
           </RequireUser>
         }
       >
-        <Route index element={<AlbumsPage />} />
+        <Route index element={<HomePage />} />
+        <Route path="albumes" element={<AlbumsPage />} />
+        <Route path="biblioteca" element={<MyLibraryPage />} />
         <Route path="artistas" element={<ArtistsPage />} />
         <Route path="artistas/:id" element={<ArtistPage />} />
         <Route path="albumes/:id" element={<AlbumPage />} />

@@ -19,15 +19,16 @@ export function Equalizer({ playing }: { playing: boolean }) {
 /**
  * Tabla de canciones; al pulsar una suena esa y siguen las de después.
  * En un álbum: número, título con artista y duración. En la búsqueda (showAlbum): carátula y columna de álbum.
+ * `showCover`: número y además carátula (populares de un artista). `compact`: sin fila de cabecera.
  */
-export function TrackList({ tracks, showAlbum = false }: { tracks: Track[]; showAlbum?: boolean }) {
+export function TrackList({ tracks, showAlbum = false, showCover = false, compact = false }: { tracks: Track[]; showAlbum?: boolean; showCover?: boolean; compact?: boolean }) {
   const playList = usePlayer((s) => s.playList);
   const currentId = usePlayer((s) => s.current?.id);
   const isPlaying = usePlayer((s) => s.isPlaying);
   const cols = showAlbum ? 'grid-cols-[minmax(0,1fr)_auto] md:grid-cols-[minmax(0,5fr)_minmax(0,3fr)_4rem]' : 'grid-cols-[1.75rem_minmax(0,1fr)_auto] md:grid-cols-[2rem_minmax(0,1fr)_4rem]';
   return (
     <div>
-      <div aria-hidden className={`mb-2 hidden items-center gap-4 border-b border-line px-4 pb-2 text-sm text-haze md:grid ${cols}`}>
+      <div aria-hidden className={`mb-2 ${compact ? 'hidden!' : ''} hidden items-center gap-4 border-b border-line px-4 pb-2 text-sm text-haze md:grid ${cols}`}>
         {!showAlbum && <span className="text-right">#</span>}
         <span>Título</span>
         {showAlbum && <span>Álbum</span>}
@@ -50,13 +51,14 @@ export function TrackList({ tracks, showAlbum = false }: { tracks: Track[]; show
                       <Equalizer playing={isPlaying} />
                     ) : (
                       <>
-                        <span className="group-hover:hidden">{t.trackNo ?? i + 1}</span>
+                        <span className="group-hover:hidden">{showCover ? i + 1 : (t.trackNo ?? i + 1)}</span>
                         <Play className="hidden size-4 fill-fog text-fog group-hover:block" aria-hidden />
                       </>
                     )}
                   </span>
                 )}
                 <span className="flex min-w-0 items-center gap-3">
+                  {showCover && <Cover trackId={t.hasCover ? t.id : null} alt="" className="size-10 shrink-0 rounded" />}
                   {showAlbum && (
                     <span className="relative shrink-0">
                       <Cover trackId={t.hasCover ? t.id : null} alt="" className="size-11 rounded" />

@@ -156,10 +156,27 @@ paths:
         '404': { $ref: '#/components/responses/NotFound' }
   /albums:
     get:
-      summary: Álbumes (orden alfabético), paginados
-      parameters: [{ $ref: '#/components/parameters/Limit' }, { $ref: '#/components/parameters/Offset' }]
+      summary: Álbumes paginados, en orden alfabético o los añadidos más recientemente primero
+      parameters:
+        - { $ref: '#/components/parameters/Limit' }
+        - { $ref: '#/components/parameters/Offset' }
+        - { name: sort, in: query, schema: { type: string, enum: [title, recent], default: title } }
       responses:
         '200': { description: OK, content: { application/json: { schema: { type: object, properties: { items: { type: array, items: { $ref: '#/components/schemas/Album' } }, total: { type: integer } } } } } }
+  /artists/{id}/top:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    get:
+      summary: Populares de un artista (hasta 5)
+      description: Las más escuchadas por todas las cuentas (escuchas de 30 s o más); si no llegan a 5, se completan con el resto por año y pista.
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { type: object, properties: { tracks: { type: array, items: { $ref: '#/components/schemas/Track' } } } } } } }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /me/recent:
+    get:
+      summary: Álbumes que ha escuchado hace poco el usuario de la sesión (hasta 8, el más reciente primero)
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { type: object, properties: { albums: { type: array, items: { $ref: '#/components/schemas/Album' } } } } } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
   /albums/{id}:
     parameters: [{ $ref: '#/components/parameters/Id' }]
     get:

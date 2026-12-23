@@ -109,3 +109,45 @@ describe('biblioteca', () => {
     }
   });
 });
+
+describe('para el inicio', () => {
+  const trackId = (title: string) => (t.db.prepare('SELECT id FROM tracks WHERE title = ?').get(title) as { id: string }).id;
+  const play = (userId: string | null, title: string, at: number) =>
+    t.db.prepare("INSERT INTO plays (user_id, track_id, started_at, ms_played, completed, client) VALUES (?, ?, ?, 60000, 1, 'web')").run(userId, trackId(title), at);
+
+  it('álbumes por fecha de añadido, los más nuevos primero', async () => {
+    t.db.prepare("UPDATE tracks SET added_at = 9e12 WHERE album = 'Pampa'").run();
+    const r = await get<Page<Album>>('/api/v1/albums?sort=recent&limit=2');
+    expect(r.items[0]!.title).toBe('Pampa');
+    expect(r.total).toBe(5);
+    expect((await t.request('/api/v1/albums?sort=raro', { token })).status).toBe(400);
+  });
+
+  it('lo último que ha escuchado cada usuario, por álbum y sin repetir', async () => {
+    const me = await t.createUser();
+    const other = await t.createUser();
+    play(me.id, 'Numb', 1000);
+    play(me.id, 'Canción', 2000);
+    play(me.id, 'Faint', 3000);
+    play(other.id, 'Papercut', 4000);
+    const res = await t.request('/api/v1/me/recent', { token: me.token });
+    expect(res.status).toBe(200);
+    const { albums } = (await res.json()) as { albums: Album[] };
+    expect(albums.map((a) => a.title)).toEqual(['Meteora', 'Pampa']);
+    expect((await t.request('/api/v1/me/recent')).status).toBe(401);
+  });
+
+  it('populares de un artista: las más escuchadas en casa y, si faltan, el resto', async () => {
+    play(null, 'Faint', 10);
+    play(null, 'Faint', 11);
+    play(null, 'Faint', 12);
+    play(null, 'Papercut', 13);
+    const { items } = await get<{ items: Artist[] }>('/api/v1/artists');
+    const lp = items.find((a) => a.name === 'Linkin Park')!;
+    const { tracks } = await get<{ tracks: Track[] }>(`/api/v1/artists/${lp.id}/top`);
+    // Faint: 3 + 1 del test anterior; Papercut: 1 + 1 de otro usuario; Numb: 1.
+    expect(tracks.map((x) => x.title)).toEqual(['Faint', 'Papercut', 'Numb']);
+    const dg = items.find((a) => a.name === 'David Guetta')!;
+    expect((await get<{ tracks: Track[] }>(`/api/v1/artists/${dg.id}/top`)).tracks).toHaveLength(3);
+  });
+});

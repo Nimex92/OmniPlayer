@@ -37,10 +37,10 @@ test('un usuario desactivado durante la sesión vuelve a entrar al navegar', asy
   await login(page, 'temporal@test', ADMIN.password);
   d.prepare("UPDATE users SET disabled = 1 WHERE id = 'tmp1'").run();
   d.close();
-  // Navegación dentro de la app (sin recargar). Puede que otra petición ya haya mandado a «Entrar»: vale igual.
+  // Navegación dentro de la app (sin recargar) a algo que no está en caché. Puede que otra petición ya haya mandado a «Entrar»: vale igual.
   await page.evaluate(() => {
-    history.pushState({}, '', '/artistas');
+    history.pushState({}, '', '/buscar?q=papercut');
     dispatchEvent(new PopStateEvent('popstate'));
   });
-  await expect(page).toHaveURL(/\/entrar\?volver=%2Fartistas/);
+  await expect(page).toHaveURL(/\/entrar\?volver=%2Fbuscar/);
 });

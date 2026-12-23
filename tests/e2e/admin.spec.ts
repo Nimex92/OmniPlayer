@@ -20,7 +20,7 @@ test('el administrador invita a un familiar, que crea su cuenta y no ve la admin
   await guest.getByLabel('Contraseña', { exact: true }).fill('clave-familia-1');
   await guest.getByLabel('Repite la contraseña').fill('clave-familia-1');
   await guest.getByRole('button', { name: 'Crear cuenta' }).click();
-  await expect(guest.getByRole('heading', { name: 'Álbumes' })).toBeVisible();
+  await expect(guest.getByRole('list', { name: 'Accesos rápidos' })).toBeVisible();
   await expect(guest.getByRole('link', { name: 'Administración' })).toHaveCount(0);
   await guest.goto('/admin');
   await expect(guest).toHaveURL('/');

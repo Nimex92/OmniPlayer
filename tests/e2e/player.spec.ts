@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { login } from './helpers.ts';
+import { login, openAlbum } from './helpers.ts';
 
 const player = (page: Page) => page.getByRole('region', { name: 'Reproductor' });
 const audioState = (page: Page) =>
@@ -9,7 +9,7 @@ const audioState = (page: Page) =>
   });
 
 async function playPapercut(page: Page) {
-  await page.getByRole('link', { name: /Hybrid Theory/ }).click();
+  await openAlbum(page, 'Hybrid Theory');
   await page.getByRole('list', { name: 'Canciones' }).getByRole('button', { name: /Papercut/ }).click();
   await expect(player(page)).toContainText('Papercut');
 }
@@ -63,7 +63,7 @@ test('con ahorro de datos se pide la versión ligera', async ({ page }) => {
 test('mientras suena una canción se prepara la siguiente', async ({ page }) => {
   await page.evaluate(() => localStorage.setItem('op.quality', 'light'));
   await page.reload();
-  await page.getByRole('link', { name: /Hybrid Theory/ }).click();
+  await openAlbum(page, 'Hybrid Theory');
   const rows = page.getByRole('list', { name: 'Canciones' }).getByRole('button');
   const nextId = await page.evaluate(async () => {
     const res = await fetch('/api/v1/albums?limit=50', { credentials: 'include' });
@@ -78,7 +78,7 @@ test('mientras suena una canción se prepara la siguiente', async ({ page }) => 
 });
 
 test('la carátula de la barra del reproductor es pequeña y se ven título y artista', async ({ page }) => {
-  await page.getByRole('link', { name: /Hybrid Theory/ }).click();
+  await openAlbum(page, 'Hybrid Theory');
   await page.getByRole('list', { name: 'Canciones' }).getByRole('button').first().click();
   const dock = page.getByRole('region', { name: 'Reproductor' });
   const cover = dock.getByRole('button', { name: 'Abrir reproductor' }).locator('img');
@@ -90,7 +90,7 @@ test('la carátula de la barra del reproductor es pequeña y se ven título y ar
 });
 
 test('el volumen cambia el del audio y se recuerda al recargar', async ({ page }) => {
-  await page.getByRole('link', { name: /Hybrid Theory/ }).click();
+  await openAlbum(page, 'Hybrid Theory');
   await page.getByRole('list', { name: 'Canciones' }).getByRole('button').first().click();
   const volume = page.getByRole('slider', { name: 'Volumen' });
   await volume.fill('0.3');
@@ -112,4 +112,14 @@ test('el ▶ de la tarjeta de un álbum lo pone a sonar sin abrirlo', async ({ p
   await card.getByRole('button', { name: 'Reproducir Hybrid Theory' }).click();
   await expect(page).toHaveURL('/');
   await expect(page.getByRole('region', { name: 'Reproductor' })).toContainText('Linkin Park');
+});
+
+test('lo último que escuchas sale primero en los accesos rápidos del inicio', async ({ page }) => {
+  const quick = page.getByRole('list', { name: 'Accesos rápidos' }).getByRole('listitem');
+  await openAlbum(page, 'Meteora');
+  const posted = page.waitForResponse((r) => r.url().endsWith('/api/v1/plays') && r.request().method() === 'POST');
+  await page.getByRole('list', { name: 'Canciones' }).getByRole('button').first().click();
+  await posted;
+  await page.getByRole('link', { name: 'Inicio' }).click();
+  await expect(quick.first()).toContainText('Meteora');
 });

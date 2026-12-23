@@ -1,23 +1,26 @@
 import { NavLink, Outlet, useLocation } from 'react-router-dom';
 import { useEffect, useRef } from 'react';
-import { Disc3, LogOut, Mic2, Search, Settings2 } from 'lucide-react';
+import { House, Library, LogOut, Search, Settings2 } from 'lucide-react';
 import { useSession } from '../auth/useSession.ts';
 import { Logo } from './Brand.tsx';
+import { TopBar } from './TopBar.tsx';
 import { PlayerDock } from '../player/PlayerDock.tsx';
+import { LibraryList } from '../library/LibraryList.tsx';
 
-const NAV = [
-  { to: '/', label: 'Álbumes', icon: Disc3, end: true },
-  { to: '/artistas', label: 'Artistas', icon: Mic2, end: false },
+const MOBILE_NAV = [
+  { to: '/', label: 'Inicio', icon: House, end: true },
   { to: '/buscar', label: 'Buscar', icon: Search, end: false },
+  { to: '/biblioteca', label: 'Tu biblioteca', icon: Library, end: false },
 ];
 
 /**
- * Escritorio: barra lateral y contenido en dos paneles sobre el fondo, y el reproductor ocupando la franja de abajo.
+ * Escritorio: barra superior con el buscador, «Tu biblioteca» a la izquierda, el contenido en su panel
+ * y el reproductor en la franja de abajo.
  * Móvil: cabecera, contenido a pantalla completa, minirreproductor flotante y navegación abajo.
  */
 export function Layout() {
   const { user, logout } = useSession();
-  const items = user?.role === 'admin' ? [...NAV, { to: '/admin', label: 'Administración', icon: Settings2, end: false }] : NAV;
+  const items = user?.role === 'admin' ? [...MOBILE_NAV, { to: '/admin', label: 'Admin', icon: Settings2, end: false }] : MOBILE_NAV;
   const scroller = useRef<HTMLDivElement>(null);
   const { pathname } = useLocation();
 
@@ -28,33 +31,15 @@ export function Layout() {
   }, [pathname]);
 
   return (
-    <div className="min-h-dvh md:grid md:h-dvh md:grid-cols-[16rem_minmax(0,1fr)] md:grid-rows-[minmax(0,1fr)_auto] md:gap-2 md:p-2 md:pb-0">
-      {/* Escritorio: barra lateral */}
-      <aside className="hidden flex-col gap-6 rounded-lg bg-plum px-3 py-5 md:flex">
-        <div className="flex items-center gap-3 px-3">
-          <Logo />
-          <span className="font-display text-xl font-bold">OmniPlayer</span>
-        </div>
-        <nav aria-label="Secciones" className="flex flex-col gap-0.5">
-          {items.map(({ to, label, icon: Icon, end }) => (
-            <NavLink
-              key={to}
-              to={to}
-              end={end}
-              className={({ isActive }) =>
-                `flex items-center gap-4 rounded-md px-3 py-2.5 font-semibold transition-colors ${isActive ? 'bg-plum-2 text-fog' : 'text-haze hover:text-fog'}`
-              }
-            >
-              <Icon className="size-5" aria-hidden /> {label}
-            </NavLink>
-          ))}
-        </nav>
-        <div className="mt-auto flex items-center justify-between gap-2 px-3 text-sm text-haze">
-          <span className="truncate">{user?.name}</span>
-          <button type="button" onClick={logout} aria-label="Cerrar sesión" className="rounded-md p-2 hover:bg-plum-2 hover:text-fog">
-            <LogOut className="size-5" aria-hidden />
-          </button>
-        </div>
+    <div className="min-h-dvh md:grid md:h-dvh md:grid-cols-[18rem_minmax(0,1fr)] md:grid-rows-[auto_minmax(0,1fr)_auto] md:gap-x-2 md:px-2">
+      <TopBar />
+
+      {/* Escritorio: «Tu biblioteca» */}
+      <aside aria-label="Tu biblioteca" className="hidden min-h-0 flex-col rounded-lg bg-plum pt-4 md:flex">
+        <h2 className="mb-3 flex items-center gap-3 px-4 font-bold">
+          <Library className="size-6 text-haze" aria-hidden /> Tu biblioteca
+        </h2>
+        <LibraryList compact />
       </aside>
 
       <div ref={scroller} data-scroll className="relative min-w-0 md:overflow-y-auto md:rounded-lg md:bg-plum">
@@ -88,7 +73,7 @@ export function Layout() {
             className={({ isActive }) => `flex flex-1 flex-col items-center gap-1 py-2 text-[11px] font-medium ${isActive ? 'text-fog' : 'text-haze'}`}
           >
             <Icon className="size-6" aria-hidden />
-            {label === 'Administración' ? 'Admin' : label}
+            {label}
           </NavLink>
         ))}
       </nav>

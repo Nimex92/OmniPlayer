@@ -18,8 +18,8 @@ test('subir dos canciones las añade a la biblioteca', async ({ page }) => {
   await expect(list).toContainText('Añadida en Banda Nueva/Disco Subido/Subida 1.flac');
   await expect(list).toContainText('Añadida en Banda Nueva/Disco Subido/Subida 2.mp3');
 
-  await page.getByRole('link', { name: 'Álbumes' }).first().click();
-  await expect(page.getByRole('link', { name: /Disco Subido/ })).toBeVisible();
+  await page.getByRole('link', { name: 'Inicio' }).click();
+  await expect(page.getByRole('list', { name: 'Añadidos hace poco' }).getByRole('link', { name: /Disco Subido/ })).toBeVisible();
 });
 
 test('un archivo que no es música se rechaza con el motivo', async ({ page }) => {

@@ -61,14 +61,16 @@ export function libraryRoutes(db: DatabaseSync, config: Config, auth: Auth): Hon
   r.use('/tracks', auth.requireUser);
   r.use('/tracks/*', auth.requireUser);
   r.use('/search', auth.requireUser);
+  r.use('/me/*', auth.requireUser);
 
   const albumRows = (where = '', ...params: string[]) =>
     db.prepare(
       `SELECT album_key, artist_key,
          MIN(album) AS album, MIN(COALESCE(album_artist, artist)) AS artist, MAX(year) AS year,
-         COUNT(*) AS n, COALESCE(SUM(duration_ms), 0) AS dur, MIN(CASE WHEN has_cover = 1 THEN id END) AS cover
+         COUNT(*) AS n, COALESCE(SUM(duration_ms), 0) AS dur, MIN(CASE WHEN has_cover = 1 THEN id END) AS cover,
+         MAX(added_at) AS added
        FROM tracks_view WHERE available = 1 ${where} GROUP BY album_key`,
-    ).all(...params) as { album_key: string; artist_key: string; album: string | null; artist: string | null; year: number | null; n: number; dur: number; cover: string | null }[];
+    ).all(...params) as { album_key: string; artist_key: string; album: string | null; artist: string | null; year: number | null; n: number; dur: number; cover: string | null; added: number }[];
 
   const toAlbum = (a: ReturnType<typeof albumRows>[number]): Album => ({
     id: encodeKey(a.album_key),
@@ -110,8 +112,44 @@ export function libraryRoutes(db: DatabaseSync, config: Config, auth: Auth): Hon
 
   r.get('/albums', (c) => {
     const { limit, offset } = paging(c);
-    const all = sortAlbums(albumRows().map(toAlbum));
+    const sort = c.req.query('sort') ?? 'title';
+    if (sort !== 'title' && sort !== 'recent') throw new HttpError(400, 'Orden no válido.');
+    const all =
+      sort === 'recent'
+        ? albumRows()
+            .toSorted((x, y) => y.added - x.added || collator.compare(x.album ?? '', y.album ?? ''))
+            .map(toAlbum)
+        : sortAlbums(albumRows().map(toAlbum));
     return c.json({ items: all.slice(offset, offset + limit), total: all.length });
+  });
+
+  /** Populares: las más escuchadas en casa (escuchas de 30 s o más), y si no llegan a 5, el resto por año y pista. */
+  r.get('/artists/:id/top', (c) => {
+    const key = decodeKey(c.req.param('id'));
+    const rows = db
+      .prepare(
+        `SELECT ${TRACK_COLS.split(', ').map((col) => `v.${col}`).join(', ')}, COUNT(p.id) AS plays
+         FROM tracks_view v LEFT JOIN plays p ON p.track_id = v.id AND (p.ms_played >= 30000 OR p.completed = 1)
+         WHERE v.available = 1 AND v.artist_key = ?
+         GROUP BY v.id
+         ORDER BY plays DESC, COALESCE(v.year, 0) DESC, COALESCE(v.disc_no, 1), COALESCE(v.track_no, 9999), lower(v.title)
+         LIMIT 5`,
+      )
+      .all(key) as unknown as TrackViewRow[];
+    if (!rows.length) throw new HttpError(404, 'No existe ese artista.');
+    return c.json({ tracks: rows.map(toTrack) });
+  });
+
+  /** Lo último que ha escuchado el usuario, por álbum (para los accesos rápidos del inicio). */
+  r.get('/me/recent', (c) => {
+    const keys = db
+      .prepare(
+        `SELECT v.album_key AS k, MAX(p.started_at) AS last FROM plays p JOIN tracks_view v ON v.id = p.track_id
+         WHERE p.user_id = ? AND v.available = 1 GROUP BY v.album_key ORDER BY last DESC LIMIT 8`,
+      )
+      .all(c.get('user').id) as { k: string }[];
+    const albums = keys.flatMap(({ k }) => albumRows('AND album_key = ?', k).map(toAlbum));
+    return c.json({ albums });
   });
 
   r.get('/albums/:id', (c) => {

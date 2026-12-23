@@ -1,10 +1,10 @@
 import { expect, test } from '@playwright/test';
-import { login } from './helpers.ts';
+import { login, openAlbum } from './helpers.ts';
 
 test.beforeEach(async ({ page }) => login(page));
 
-test('la portada muestra los álbumes con su carátula', async ({ page }) => {
-  const grid = page.getByRole('list', { name: 'Álbumes' });
+test('el inicio muestra los álbumes añadidos con su carátula', async ({ page }) => {
+  const grid = page.getByRole('list', { name: 'Añadidos hace poco' });
   await expect(grid.getByRole('listitem')).toHaveCount(4);
   const hybrid = grid.getByRole('link', { name: /Hybrid Theory/ });
   await expect(hybrid).toBeVisible();
@@ -14,30 +14,32 @@ test('la portada muestra los álbumes con su carátula', async ({ page }) => {
 });
 
 test('la ficha de un álbum lista sus pistas en orden', async ({ page }) => {
-  await page.getByRole('link', { name: /Hybrid Theory/ }).click();
-  await expect(page.getByRole('heading', { level: 1, name: 'Hybrid Theory' })).toBeVisible();
+  await openAlbum(page, 'Hybrid Theory');
   const rows = page.getByRole('list', { name: 'Canciones' }).getByRole('listitem');
   await expect(rows).toHaveCount(2);
   await expect(rows.nth(0)).toContainText('Papercut');
   await expect(rows.nth(1)).toContainText('One Step Closer');
 });
 
-test('la ficha de un artista lista sus álbumes', async ({ page }) => {
-  await page.getByRole('link', { name: 'Artistas' }).first().click();
-  await page.getByRole('list', { name: 'Artistas' }).getByRole('link', { name: /Linkin Park/ }).click();
+test('la ficha de un artista tiene sus populares y su discografía', async ({ page }) => {
+  const library = page.getByRole('list', { name: 'Tu biblioteca' });
+  await page.getByRole('button', { name: 'Artistas' }).click();
+  await expect(library.getByRole('link', { name: /Hybrid Theory/ })).toHaveCount(0);
+  await library.getByRole('link', { name: /Linkin Park/ }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'Linkin Park' })).toBeVisible();
-  const albums = page.getByRole('list', { name: 'Álbumes' }).getByRole('listitem');
+  await expect(page.getByRole('list', { name: 'Canciones' }).getByRole('listitem')).not.toHaveCount(0);
+  const albums = page.getByRole('main').getByRole('list', { name: 'Álbumes' }).getByRole('listitem');
   await expect(albums).toHaveCount(2);
 });
 
 test('buscar sin acentos encuentra al artista', async ({ page }) => {
-  await page.getByRole('link', { name: 'Buscar' }).first().click();
   await page.getByRole('searchbox', { name: 'Buscar' }).fill('nandu');
-  await expect(page.getByRole('link', { name: /Ñandú/ }).first()).toBeVisible();
+  await expect(page).toHaveURL(/\/buscar\?q=nandu/);
+  await expect(page.getByRole('heading', { name: 'Resultado principal' })).toBeVisible();
+  await expect(page.getByRole('main').getByRole('link', { name: /Ñandú/ }).first()).toBeVisible();
 });
 
 test('una búsqueda sin resultados lo dice', async ({ page }) => {
-  await page.getByRole('link', { name: 'Buscar' }).first().click();
   await page.getByRole('searchbox', { name: 'Buscar' }).fill('zzzzzz');
   await expect(page.getByText('No hay nada con «zzzzzz» en la biblioteca.')).toBeVisible();
 });
