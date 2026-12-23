@@ -6,6 +6,7 @@ import { Next, PlayPause, Prev, RepeatButton, ShuffleButton } from './Controls.t
 import { Seek } from './Seek.tsx';
 import { VolumeControl } from './Volume.tsx';
 import { NowPlaying } from './NowPlaying.tsx';
+import { LikeButton } from '../library/LikeButton.tsx';
 import { useCoverColor } from '../ui/coverColor.ts';
 
 /**
@@ -43,13 +44,16 @@ export function PlayerDock() {
           </p>
         )}
         <div className="flex items-center gap-2 p-2 md:grid md:h-[4.5rem] md:grid-cols-[minmax(0,1fr)_minmax(0,40rem)_minmax(0,1fr)] md:gap-4 md:px-2 md:py-0">
-          <button type="button" onClick={() => setExpanded(true)} aria-label="Abrir reproductor" className="flex min-w-0 flex-1 items-center gap-3 text-left">
-            <Cover trackId={track.hasCover ? track.id : null} alt="" className="size-10 shrink-0 rounded md:size-14" />
-            <span className="min-w-0">
-              <span className="block truncate text-sm font-semibold md:text-[15px]">{track.title}</span>
-              <span className="block truncate text-xs text-fog/70 md:text-sm md:text-haze">{track.artist}</span>
-            </span>
-          </button>
+          <div className="flex min-w-0 flex-1 items-center gap-2 md:gap-3">
+            <button type="button" onClick={() => setExpanded(true)} aria-label="Abrir reproductor" className="flex min-w-0 items-center gap-3 text-left">
+              <Cover trackId={track.hasCover ? track.id : null} alt="" className="size-10 shrink-0 rounded md:size-14" />
+              <span className="min-w-0">
+                <span className="block truncate text-sm font-semibold md:text-[15px]">{track.title}</span>
+                <span className="block truncate text-xs text-fog/70 md:text-sm md:text-haze">{track.artist}</span>
+              </span>
+            </button>
+            <LikeButton track={track} className="size-9 md:size-8" />
+          </div>
 
           {/* Móvil: reproducir y siguiente, sin círculo */}
           <div className="flex items-center md:hidden">

@@ -11,20 +11,37 @@ export function Wash({ color, children }: { color: string; children: ReactNode }
 }
 
 /** Fila de acciones bajo la cabecera: reproducir (círculo grande) y aleatorio. */
-export function PlayActions({ label, onPlay, onShuffle, ref }: { label: string; onPlay: () => void; onShuffle: () => void; ref?: RefObject<HTMLDivElement | null> }) {
+export function PlayActions({
+  label,
+  onPlay,
+  onShuffle,
+  ref,
+  children,
+  disabled = false,
+}: {
+  label: string;
+  onPlay: () => void;
+  onShuffle: () => void;
+  ref?: RefObject<HTMLDivElement | null>;
+  /** Más botones a la derecha (el «⋯»). */
+  children?: ReactNode;
+  disabled?: boolean;
+}) {
   return (
     <div ref={ref} className="flex items-center gap-5 py-6">
       <button
         type="button"
         onClick={onPlay}
         aria-label={label}
-        className="bg-brand grid size-14 place-items-center rounded-full text-white shadow-lg shadow-black/40 transition hover:scale-105 active:scale-95"
+        disabled={disabled}
+        className="bg-brand grid size-14 disabled:pointer-events-none disabled:opacity-40 place-items-center rounded-full text-white shadow-lg shadow-black/40 transition hover:scale-105 active:scale-95"
       >
         <Play className="size-6 translate-x-px fill-current" aria-hidden />
       </button>
-      <button type="button" onClick={onShuffle} aria-label="Aleatorio" className="grid size-11 place-items-center rounded-full text-haze transition hover:scale-105 hover:text-fog">
+      <button type="button" onClick={onShuffle} aria-label="Aleatorio" disabled={disabled} className="disabled:opacity-40 grid size-11 place-items-center rounded-full text-haze transition hover:scale-105 hover:text-fog">
         <Shuffle className="size-7" aria-hidden />
       </button>
+      {children}
     </div>
   );
 }

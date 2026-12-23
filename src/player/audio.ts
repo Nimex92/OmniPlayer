@@ -175,12 +175,17 @@ function updateMetadata(t: Track) {
 }
 
 export const engine = {
-  load(t: Track, quality: Quality, autoplay: boolean) {
+  /** Carga una canción; `startMs` la deja en ese segundo (para seguir por donde iba). */
+  load(t: Track, quality: Quality, autoplay: boolean, startMs = 0) {
     const a = audio();
     finishPlay(false);
     track = t;
     retried = false;
     a.src = streamUrl(t.id, quality);
+    if (startMs > 0) {
+      // El salto solo se puede hacer cuando el navegador conoce la duración (en iOS, al darle a ▶).
+      a.addEventListener('loadedmetadata', () => (a.currentTime = startMs / 1000), { once: true });
+    }
     updateMetadata(t);
     if (autoplay) void a.play().catch(() => state().patch({ isPlaying: false }));
   },

@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import type { Track } from '../api/types.ts';
+import type { Playback, Track } from '../api/types.ts';
 import { createQueue, currentTrack, cycleRepeat, manualNext, next as nextInQueue, prev as prevInQueue, toggleShuffle, type Queue } from './queue.ts';
 import { engine } from './audio.ts';
 
@@ -19,6 +19,13 @@ const readVolume = (): number => {
 };
 const readMuted = () => typeof localStorage !== 'undefined' && localStorage.getItem(MUTED_KEY) === '1';
 
+/** «Reproduciendo desde la lista X», con enlace a ella. */
+export interface PlaySource {
+  label: string;
+  name: string;
+  to: string;
+}
+
 export interface PlayerState {
   queue: Queue | null;
   current: Track | null;
@@ -31,7 +38,9 @@ export interface PlayerState {
   muted: boolean;
   expanded: boolean;
   notice: string | null;
-  playList: (tracks: Track[], startIndex?: number, opts?: { shuffle?: boolean }) => void;
+  playList: (tracks: Track[], startIndex?: number, opts?: { shuffle?: boolean; source?: PlaySource }) => void;
+  /** Desde dónde se lanzó la cola (una lista, «Tus me gusta»); sin él, la vista ampliada dice el álbum. */
+  source: PlaySource | null;
   toggle: () => void;
   next: () => void;
   prev: () => void;
@@ -46,6 +55,10 @@ export interface PlayerState {
   patch: (patch: Partial<PlayerState>) => void;
   /** Al acabar una canción: la siguiente, o parar al final de la cola. */
   onEnded: () => void;
+  /** Pone lo que sonaba en otro dispositivo (o antes de recargar), en pausa y en su segundo. */
+  restore: (pb: Playback) => void;
+  /** Vacía el reproductor (al cambiar de cuenta). */
+  clear: () => void;
 }
 
 export const usePlayer = create<PlayerState>((set, get) => {
@@ -68,9 +81,11 @@ export const usePlayer = create<PlayerState>((set, get) => {
     muted: readMuted(),
     expanded: false,
     notice: null,
+    source: null,
 
     playList: (tracks, startIndex = 0, opts = {}) => {
       if (!tracks.length) return;
+      set({ source: opts.source ?? null });
       go(createQueue(tracks, startIndex, { shuffle: opts.shuffle }));
     },
     toggle: () => (get().isPlaying ? engine.pause() : engine.play()),
@@ -118,6 +133,18 @@ export const usePlayer = create<PlayerState>((set, get) => {
     },
     setExpanded: (expanded) => set({ expanded }),
     patch: (patch) => set(patch),
+    restore: (pb) => {
+      const queue: Queue = { tracks: pb.tracks, order: pb.order, index: pb.index, repeat: pb.repeat, shuffle: pb.shuffle };
+      const track = currentTrack(queue);
+      if (!track) return;
+      if (get().isPlaying) engine.pause();
+      set({ source: null, queue, current: track, positionMs: pb.positionMs, durationMs: track.durationMs ?? 0, isPlaying: false });
+      engine.load(track, get().quality, false, pb.positionMs);
+    },
+    clear: () => {
+      engine.stop();
+      set({ source: null, queue: null, current: null, isPlaying: false, positionMs: 0, durationMs: 0, expanded: false });
+    },
     onEnded: () => {
       const q = get().queue;
       const n = q ? nextInQueue(q) : null;

@@ -8,6 +8,7 @@ import { Seek } from './Seek.tsx';
 import { QualitySetting } from './QualitySetting.tsx';
 import { Waves } from './Waves.tsx';
 import { useCoverColor } from '../ui/coverColor.ts';
+import { LikeButton } from '../library/LikeButton.tsx';
 
 /**
  * Reproductor a pantalla completa, teñido con el color de la portada.
@@ -15,6 +16,7 @@ import { useCoverColor } from '../ui/coverColor.ts';
  */
 export function NowPlaying() {
   const track = usePlayer((s) => s.current);
+  const source = usePlayer((s) => s.source);
   const isPlaying = usePlayer((s) => s.isPlaying);
   const setExpanded = usePlayer((s) => s.setExpanded);
   const ref = useRef<HTMLDialogElement>(null);
@@ -40,14 +42,14 @@ export function NowPlaying() {
           <button type="button" onClick={close} aria-label="Cerrar reproductor" className="-ml-2 grid size-11 place-items-center rounded-full text-fog/80 transition hover:scale-105 hover:text-fog">
             <ChevronDown className="size-7" aria-hidden />
           </button>
-          <Link to={`/albumes/${track.albumId}`} onClick={close} className="min-w-0 text-center hover:underline">
+          <Link to={source?.to ?? `/albumes/${track.albumId}`} onClick={close} className="min-w-0 text-center hover:underline">
             <span className="flex items-center justify-center gap-1.5 text-[11px] font-semibold tracking-wide text-fog/70">
               <span className="h-3.5">
                 <Waves playing={isPlaying} />
               </span>
-              Reproduciendo desde el álbum
+              Reproduciendo desde {source?.label ?? 'el álbum'}
             </span>
-            <span className="block truncate text-sm font-bold">{track.album}</span>
+            <span className="block truncate text-sm font-bold">{source?.name ?? track.album}</span>
           </Link>
         </header>
 
@@ -62,13 +64,16 @@ export function NowPlaying() {
           </div>
 
           <div className="flex flex-col">
-            <div className="min-w-0">
+            <div className="flex items-center gap-3">
+            <div className="min-w-0 flex-1">
               <h2 className="truncate font-display text-2xl font-bold md:text-4xl md:leading-tight">{track.title}</h2>
               <p className="truncate text-fog/70 md:text-lg">
                 <Link to={`/artistas/${track.artistId}`} onClick={close} className="hover:text-fog hover:underline">
                   {track.artist}
                 </Link>
               </p>
+            </div>
+            <LikeButton track={track} className="size-11" />
             </div>
 
             <div className="mt-6">

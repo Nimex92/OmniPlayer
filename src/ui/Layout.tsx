@@ -5,7 +5,9 @@ import { useSession } from '../auth/useSession.ts';
 import { Logo } from './Brand.tsx';
 import { TopBar } from './TopBar.tsx';
 import { PlayerDock } from '../player/PlayerDock.tsx';
-import { LibraryList } from '../library/LibraryList.tsx';
+import { CreatePlaylistButton, LibraryList } from '../library/LibraryList.tsx';
+import { Toaster } from './Toast.tsx';
+import { useResume } from '../player/resume.ts';
 
 const MOBILE_NAV = [
   { to: '/', label: 'Inicio', icon: House, end: true },
@@ -23,6 +25,7 @@ export function Layout() {
   const items = user?.role === 'admin' ? [...MOBILE_NAV, { to: '/admin', label: 'Admin', icon: Settings2, end: false }] : MOBILE_NAV;
   const scroller = useRef<HTMLDivElement>(null);
   const { pathname } = useLocation();
+  useResume();
 
   // Al cambiar de página, arriba del todo (el panel de escritorio tiene su propio scroll).
   useEffect(() => {
@@ -36,9 +39,12 @@ export function Layout() {
 
       {/* Escritorio: «Tu biblioteca» */}
       <aside aria-label="Tu biblioteca" className="hidden min-h-0 flex-col rounded-lg bg-plum pt-4 md:flex">
-        <h2 className="mb-3 flex items-center gap-3 px-4 font-bold">
-          <Library className="size-6 text-haze" aria-hidden /> Tu biblioteca
-        </h2>
+        <div className="mb-3 flex items-center justify-between gap-2 px-4">
+          <h2 className="flex items-center gap-3 font-bold">
+            <Library className="size-6 text-haze" aria-hidden /> Tu biblioteca
+          </h2>
+          <CreatePlaylistButton />
+        </div>
         <LibraryList compact />
       </aside>
 
@@ -59,6 +65,7 @@ export function Layout() {
       </div>
 
       <PlayerDock />
+      <Toaster />
 
       {/* Móvil: navegación inferior, fundida con el fondo */}
       <nav

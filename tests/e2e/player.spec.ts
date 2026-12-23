@@ -10,7 +10,7 @@ const audioState = (page: Page) =>
 
 async function playPapercut(page: Page) {
   await openAlbum(page, 'Hybrid Theory');
-  await page.getByRole('list', { name: 'Canciones' }).getByRole('button', { name: /Papercut/ }).click();
+  await page.getByRole('list', { name: 'Canciones' }).getByRole('button', { name: /^Papercut/ }).click();
   await expect(player(page)).toContainText('Papercut');
 }
 
