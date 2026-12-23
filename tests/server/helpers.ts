@@ -5,6 +5,7 @@ import { loadConfig, type Config } from '../../server/config.ts';
 import { openDatabase, type Role } from '../../server/db.ts';
 import { createApp, type AppDeps } from '../../server/app.ts';
 import { hashPassword, newId } from '../../server/security.ts';
+import { makeDeezer } from '../../server/recs/deezer.ts';
 
 export const PASSWORD = 'password-123';
 
@@ -15,13 +16,16 @@ export function tmpDir(): string {
 export interface TestAppOptions extends Partial<Omit<AppDeps, 'db' | 'config'>> {
   env?: Record<string, string>;
   musicDir?: string;
+  /** Deezer falso (tests/fixtures/fake-deezer.ts). Sin él, Deezer está apagado: los tests nunca salen a internet. */
+  deezerFetch?: typeof fetch;
 }
 
 export function makeTestApp(opts: TestAppOptions = {}) {
-  const config: Config = loadConfig({ DATA_DIR: tmpDir(), MUSIC_DIR: opts.musicDir ?? tmpDir(), PUBLIC_URL: 'https://musica.test', ...opts.env });
+  const config: Config = loadConfig({ DATA_DIR: tmpDir(), MUSIC_DIR: opts.musicDir ?? tmpDir(), PUBLIC_URL: 'https://musica.test', DEEZER_API: 'off', ...opts.env });
   const db = openDatabase(config.dbPath);
-  const { env: _env, musicDir: _m, ...rest } = opts;
-  const app = createApp({ db, config, ...rest });
+  const { env: _env, musicDir: _m, deezerFetch, ...rest } = opts;
+  const deezer = deezerFetch ? makeDeezer(db, { base: 'http://deezer.test', dir: config.deezerDir, fetch: deezerFetch, now: rest.now, delayMs: 0 }) : undefined;
+  const app = createApp({ db, config, deezer, ...rest });
 
   const request = (path: string, init: RequestInit & { token?: string; json?: unknown } = {}) => {
     const headers = new Headers(init.headers);

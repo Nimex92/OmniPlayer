@@ -10,6 +10,9 @@ import { libraryRoutes } from './library/routes.ts';
 import { streamRoutes } from './stream/routes.ts';
 import { playRoutes } from './plays/routes.ts';
 import { meRoutes } from './me/routes.ts';
+import { recsRoutes } from './recs/routes.ts';
+import { discoverRoutes } from './recs/discover.ts';
+import { makeDeezer, type Deezer } from './recs/deezer.ts';
 import { homePublicIpResolver } from './stream/quality.ts';
 
 export interface AppDeps {
@@ -20,11 +23,15 @@ export interface AppDeps {
   scan?: () => Promise<ScanResult>;
   /** IP pública de casa (por defecto: HOME_PUBLIC_IP o ipify). */
   homePublicIp?: () => Promise<string | null>;
+  /** Cliente de Deezer (por defecto, el de DEEZER_API; null si está apagado). */
+  deezer?: Deezer | null;
 }
 
 export function createApp(deps: AppDeps): Hono<AppEnv> {
   const now = deps.now ?? Date.now;
   const auth = makeAuth(deps.db, now);
+  const deezer =
+    deps.deezer !== undefined ? deps.deezer : deps.config.deezerApi ? makeDeezer(deps.db, { base: deps.config.deezerApi, dir: deps.config.deezerDir, now }) : null;
   const api = new Hono<AppEnv>();
   api.get('/health', (c) => c.json({ ok: true }));
   api.route('/', auth.routes);
@@ -32,6 +39,8 @@ export function createApp(deps: AppDeps): Hono<AppEnv> {
   api.route('/', streamRoutes(deps.db, deps.config, auth, deps.homePublicIp ?? homePublicIpResolver(deps.config.homePublicIp)));
   api.route('/', playRoutes(deps.db, auth));
   api.route('/', meRoutes(deps.db, auth, now));
+  api.route('/', recsRoutes(deps.db, auth, now, deezer ?? undefined));
+  api.route('/', discoverRoutes(deps.db, auth, now, deezer));
   api.route('/', uploadRoutes(deps.db, deps.config, auth, now));
   api.route('/', adminRoutes(deps.db, deps.config, auth, now, deps.scan ?? (() => scanLibrary(deps.db, deps.config))));
 

@@ -89,3 +89,33 @@ export interface Playback {
   device: string | null;
   updatedAt: number;
 }
+
+/** Fase 3: un artista de fuera de la biblioteca que se parece a los tuyos (`because`: a cuáles). */
+export interface DiscoverArtist {
+  deezerId: number;
+  name: string;
+  because: string[];
+}
+export interface ExternalArtist {
+  deezerId: number;
+  name: string;
+  fans: number;
+}
+export interface ExternalTrack {
+  deezerId: number;
+  title: string;
+  artist: string;
+  album: string;
+  durationMs: number;
+  inWishlist: boolean;
+}
+export type WishStatus = 'pending' | 'downloaded' | 'failed';
+export interface WishlistItem {
+  deezerTrackId: number;
+  title: string;
+  artist: string;
+  album: string | null;
+  durationMs: number | null;
+  addedAt: number;
+  status: WishStatus;
+}

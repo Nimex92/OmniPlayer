@@ -115,6 +115,39 @@ components:
     Limit: { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 500, default: 50 } }
     Offset: { name: offset, in: query, schema: { type: integer, minimum: 0, default: 0 } }
     Id: { name: id, in: path, required: true, schema: { type: string } }
+    DiscoverArtist:
+      type: object
+      description: Artista de fuera de la biblioteca (Deezer) parecido a los tuyos; `because`, a cuáles.
+      required: [deezerId, name, because]
+      properties:
+        deezerId: { type: integer }
+        name: { type: string }
+        because: { type: array, items: { type: string } }
+    ExternalArtist:
+      type: object
+      required: [deezerId, name, fans]
+      properties: { deezerId: { type: integer }, name: { type: string }, fans: { type: integer } }
+    ExternalTrack:
+      type: object
+      required: [deezerId, title, artist, album, durationMs, inWishlist]
+      properties:
+        deezerId: { type: integer }
+        title: { type: string }
+        artist: { type: string }
+        album: { type: string }
+        durationMs: { type: integer }
+        inWishlist: { type: boolean }
+    WishlistItem:
+      type: object
+      required: [deezerTrackId, title, artist, album, durationMs, addedAt, status]
+      properties:
+        deezerTrackId: { type: integer }
+        title: { type: string }
+        artist: { type: string }
+        album: { type: [string, 'null'] }
+        durationMs: { type: [integer, 'null'] }
+        addedAt: { type: integer }
+        status: { type: string, enum: [pending, downloaded, failed], description: La fase 4 la busca en YouTube y la descarga. }
   responses:
     Unauthorized:
       description: Sin sesión válida.
@@ -516,3 +549,113 @@ paths:
                   trackId: { type: string }
                   reason: { type: string }
         '409': { description: Falta parte del archivo }
+  /me/top/tracks:
+    get:
+      summary: Tus canciones más escuchadas (escuchas de 30 s o más)
+      parameters:
+        - { name: range, in: query, schema: { type: string, enum: [30d, all], default: 30d } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 20 } }
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { type: object, properties: { tracks: { type: array, items: { $ref: '#/components/schemas/Track' } } } } } } }
+        '400': { description: Rango no válido. }
+  /me/top/artists:
+    get:
+      summary: Tus artistas más escuchados, con su número de escuchas
+      parameters:
+        - { name: range, in: query, schema: { type: string, enum: [30d, all], default: 30d } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 50, default: 10 } }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  artists: { type: array, items: { allOf: [{ $ref: '#/components/schemas/Artist' }, { type: object, properties: { plays: { type: integer } } }] } }
+  /me/mix:
+    get:
+      summary: Tu mix del día (hasta 50; el mismo todo el día, en hora de España)
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { type: object, properties: { tracks: { type: array, items: { $ref: '#/components/schemas/Track' } }, generatedFor: { type: string, format: date } } } } } }
+  /me/recommendations:
+    get:
+      summary: «Porque escuchas X» y «Redescubre», dentro de la biblioteca
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  becauseYouListen:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        artist: { $ref: '#/components/schemas/Artist' }
+                        artists: { type: array, items: { $ref: '#/components/schemas/Artist' } }
+                  rediscover: { type: array, items: { $ref: '#/components/schemas/Album' } }
+  /tracks/{id}/radio:
+    parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+    get:
+      summary: Radio de una canción (ella primero y luego parecidas de la biblioteca)
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { type: object, properties: { tracks: { type: array, items: { $ref: '#/components/schemas/Track' } } } } } } }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /me/discover:
+    get:
+      summary: Artistas de fuera parecidos a los tuyos (vacío si Deezer falla o está apagado)
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { type: object, properties: { artists: { type: array, items: { $ref: '#/components/schemas/DiscoverArtist' } } } } } } }
+  /discover/artists/{id}:
+    parameters: [{ name: id, in: path, required: true, description: Id de Deezer, schema: { type: integer } }]
+    get:
+      summary: Artista de fuera y sus canciones más conocidas
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  artist: { $ref: '#/components/schemas/ExternalArtist' }
+                  tracks: { type: array, items: { $ref: '#/components/schemas/ExternalTrack' } }
+        '400': { description: Id no válido. }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '502': { description: Deezer no responde. }
+        '503': { description: Recomendaciones de fuera desactivadas. }
+  /discover/artists/{id}/picture:
+    parameters: [{ name: id, in: path, required: true, schema: { type: integer } }]
+    get:
+      summary: Foto del artista (pasa por el servidor)
+      responses: { '200': { description: JPEG, content: { image/jpeg: {} } } }
+  /discover/tracks/{id}/cover:
+    parameters: [{ name: id, in: path, required: true, schema: { type: integer } }]
+    get:
+      summary: Portada de una canción de fuera
+      responses: { '200': { description: JPEG, content: { image/jpeg: {} } } }
+  /discover/tracks/{id}/preview:
+    parameters: [{ name: id, in: path, required: true, schema: { type: integer } }]
+    get:
+      summary: Fragmento de 30 s (MP3, admite Range)
+      responses:
+        '200': { description: MP3, content: { audio/mpeg: {} } }
+        '206': { description: Tramo pedido }
+  /me/wishlist:
+    get:
+      summary: Tu lista de deseos, lo último primero
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { type: object, properties: { items: { type: array, items: { $ref: '#/components/schemas/WishlistItem' } } } } } } }
+  /me/wishlist/{id}:
+    parameters: [{ name: id, in: path, required: true, description: Id de canción de Deezer, schema: { type: integer } }]
+    put:
+      summary: Apuntar una canción («La quiero»; repetirlo no hace nada)
+      responses:
+        '204': { description: Hecho }
+        '404': { $ref: '#/components/responses/NotFound' }
+    delete:
+      summary: Quitarla
+      responses: { '204': { description: Hecho } }

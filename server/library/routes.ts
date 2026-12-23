@@ -7,8 +7,8 @@ import type { AppEnv, Auth } from '../auth.ts';
 import { HttpError, int } from '../http.ts';
 import { NO_ALBUM, type Album, type Artist, type Track } from '../../src/api/types.ts';
 
-const encodeKey = (k: string) => Buffer.from(k, 'utf8').toString('base64url');
-const decodeKey = (id: string) => Buffer.from(id, 'base64url').toString('utf8');
+export const encodeKey = (k: string) => Buffer.from(k, 'utf8').toString('base64url');
+export const decodeKey = (id: string) => Buffer.from(id, 'base64url').toString('utf8');
 const collator = new Intl.Collator('es', { sensitivity: 'base', numeric: true });
 
 export interface TrackViewRow {
@@ -52,6 +52,39 @@ export function ftsQuery(q: string): string | null {
   return words.slice(0, 8).map((w) => `"${w}"*`).join(' ');
 }
 
+export const albumRowsOf = (db: DatabaseSync, where = '', ...params: string[]) =>
+  db.prepare(
+    `SELECT album_key, artist_key,
+       MIN(album) AS album, MIN(COALESCE(album_artist, artist)) AS artist, MAX(year) AS year,
+       COUNT(*) AS n, COALESCE(SUM(duration_ms), 0) AS dur, MIN(CASE WHEN has_cover = 1 THEN id END) AS cover,
+       MAX(added_at) AS added
+     FROM tracks_view WHERE available = 1 ${where} GROUP BY album_key`,
+  ).all(...params) as { album_key: string; artist_key: string; album: string | null; artist: string | null; year: number | null; n: number; dur: number; cover: string | null; added: number }[];
+
+export const toAlbum = (a: ReturnType<typeof albumRowsOf>[number]): Album => ({
+  id: encodeKey(a.album_key),
+  title: a.album ?? NO_ALBUM,
+  artist: a.artist ?? '',
+  artistId: encodeKey(a.artist_key),
+  year: a.year,
+  trackCount: a.n,
+  durationMs: a.dur,
+  coverTrackId: a.cover,
+});
+export const sortAlbums = (list: Album[]) => list.toSorted((x, y) => collator.compare(x.title, y.title) || collator.compare(x.artist, y.artist));
+
+export const artistRowsOf = (db: DatabaseSync, where = '', ...params: string[]): Artist[] =>
+  (
+    db.prepare(
+      `SELECT artist_key, MIN(COALESCE(album_artist, artist)) AS name, COUNT(DISTINCT album_key) AS albums, COUNT(*) AS n,
+         MIN(CASE WHEN has_cover = 1 THEN id END) AS cover
+       FROM tracks_view WHERE available = 1 ${where} GROUP BY artist_key`,
+    ).all(...params) as { artist_key: string; name: string | null; albums: number; n: number; cover: string | null }[]
+  )
+    .map((a) => ({ id: encodeKey(a.artist_key), name: a.name ?? '', albumCount: a.albums, trackCount: a.n, coverTrackId: a.cover }))
+    .toSorted((x, y) => collator.compare(x.name, y.name));
+
+
 export function libraryRoutes(db: DatabaseSync, config: Config, auth: Auth): Hono<AppEnv> {
   const r = new Hono<AppEnv>();
   r.use('/artists', auth.requireUser);
@@ -63,37 +96,8 @@ export function libraryRoutes(db: DatabaseSync, config: Config, auth: Auth): Hon
   r.use('/search', auth.requireUser);
   r.use('/me/*', auth.requireUser);
 
-  const albumRows = (where = '', ...params: string[]) =>
-    db.prepare(
-      `SELECT album_key, artist_key,
-         MIN(album) AS album, MIN(COALESCE(album_artist, artist)) AS artist, MAX(year) AS year,
-         COUNT(*) AS n, COALESCE(SUM(duration_ms), 0) AS dur, MIN(CASE WHEN has_cover = 1 THEN id END) AS cover,
-         MAX(added_at) AS added
-       FROM tracks_view WHERE available = 1 ${where} GROUP BY album_key`,
-    ).all(...params) as { album_key: string; artist_key: string; album: string | null; artist: string | null; year: number | null; n: number; dur: number; cover: string | null; added: number }[];
-
-  const toAlbum = (a: ReturnType<typeof albumRows>[number]): Album => ({
-    id: encodeKey(a.album_key),
-    title: a.album ?? NO_ALBUM,
-    artist: a.artist ?? '',
-    artistId: encodeKey(a.artist_key),
-    year: a.year,
-    trackCount: a.n,
-    durationMs: a.dur,
-    coverTrackId: a.cover,
-  });
-  const sortAlbums = (list: Album[]) => list.toSorted((x, y) => collator.compare(x.title, y.title) || collator.compare(x.artist, y.artist));
-
-  const artistRows = (where = '', ...params: string[]): Artist[] =>
-    (
-      db.prepare(
-        `SELECT artist_key, MIN(COALESCE(album_artist, artist)) AS name, COUNT(DISTINCT album_key) AS albums, COUNT(*) AS n,
-           MIN(CASE WHEN has_cover = 1 THEN id END) AS cover
-         FROM tracks_view WHERE available = 1 ${where} GROUP BY artist_key`,
-      ).all(...params) as { artist_key: string; name: string | null; albums: number; n: number; cover: string | null }[]
-    )
-      .map((a) => ({ id: encodeKey(a.artist_key), name: a.name ?? '', albumCount: a.albums, trackCount: a.n, coverTrackId: a.cover }))
-      .toSorted((x, y) => collator.compare(x.name, y.name));
+  const albumRows = (where = '', ...params: string[]) => albumRowsOf(db, where, ...params);
+  const artistRows = (where = '', ...params: string[]) => artistRowsOf(db, where, ...params);
 
   const paging = (c: { req: { query: (k: string) => string | undefined } }) => ({
     limit: int(c.req.query('limit') ?? '50', 'limit', { min: 1, max: 500 }),

@@ -131,6 +131,28 @@ const MIGRATIONS = [
      device TEXT,
      updated_at INTEGER NOT NULL
    );`,
+  // Fase 3: caché de Deezer (artistas parecidos y música de fuera) y lista de deseos (la fase 4 la descargará).
+  `CREATE TABLE deezer_artists (
+     name_key TEXT PRIMARY KEY,
+     deezer_id INTEGER,
+     checked_at INTEGER NOT NULL
+   );
+   CREATE TABLE deezer_cache (
+     key TEXT PRIMARY KEY,
+     body TEXT NOT NULL,
+     fetched_at INTEGER NOT NULL
+   );
+   CREATE TABLE wishlist (
+     user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+     deezer_track_id INTEGER NOT NULL,
+     title TEXT NOT NULL,
+     artist TEXT NOT NULL,
+     album TEXT,
+     duration_ms INTEGER,
+     added_at INTEGER NOT NULL,
+     status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'downloaded', 'failed')),
+     PRIMARY KEY (user_id, deezer_track_id)
+   );`,
 ];
 
 export function openDatabase(path: string): DatabaseSync {

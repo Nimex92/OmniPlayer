@@ -19,6 +19,10 @@ export interface Config {
   homeNetworks: string[];
   /** IP pública de casa; si falta, se averigua sola (ver stream/quality.ts). */
   homePublicIp?: string;
+  /** API de Deezer para recomendaciones de fuera (DEEZER_API; «off» la apaga). */
+  deezerApi: string | null;
+  /** Fotos y fragmentos de Deezer. */
+  deezerDir: string;
 }
 
 /** Lee la configuración del entorno y crea el árbol de carpetas de DATA_DIR si falta. */
@@ -39,6 +43,8 @@ export function loadConfig(env: NodeJS.ProcessEnv): Config {
     uploadDir: sub('uploads'),
     backupDir: sub('backups'),
     publicUrl: (env.PUBLIC_URL ?? 'http://localhost:5173').replace(/\/+$/, ''),
+    deezerApi: env.DEEZER_API === 'off' ? null : (env.DEEZER_API ?? 'https://api.deezer.com').replace(/\/+$/, ''),
+    deezerDir: sub('cache/deezer'),
     homeNetworks: (env.HOME_NETWORKS ?? '192.168.1.0/24').split(',').map((s) => s.trim()).filter(Boolean),
   };
   if (env.ADMIN_EMAIL?.trim()) config.adminEmail = env.ADMIN_EMAIL.trim().toLowerCase();
