@@ -165,7 +165,10 @@ function updateMetadata(t: Track) {
         { src: new URL(coverUrl(t.id, 200), location.href).href, sizes: '200x200', type: 'image/jpeg' },
         { src: new URL(coverUrl(t.id, 600), location.href).href, sizes: '600x600', type: 'image/jpeg' },
       ]
-    : [{ src: new URL('/logo.svg', location.href).href, sizes: 'any', type: 'image/svg+xml' }];
+    : [
+        { src: new URL('/icon-192.png', location.href).href, sizes: '192x192', type: 'image/png' },
+        { src: new URL('/icon-512.png', location.href).href, sizes: '512x512', type: 'image/png' },
+      ];
   navigator.mediaSession.metadata = new MediaMetadata({ title: t.title, artist: t.artist, album: t.album, artwork });
 }
 

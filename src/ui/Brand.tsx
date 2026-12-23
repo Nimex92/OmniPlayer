@@ -1,5 +1,5 @@
 export function Logo({ className = 'size-9' }: { className?: string }) {
-  return <img src="/logo.svg" alt="" className={className} />;
+  return <img src="/logo-96.png" alt="" className={className} />;
 }
 
 /** Cabecera de las pantallas de acceso: el logo y el nombre. */
