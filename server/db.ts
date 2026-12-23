@@ -65,7 +65,8 @@ const MIGRATIONS = [
      track_id TEXT REFERENCES tracks(id) ON DELETE SET NULL,
      size INTEGER NOT NULL,
      mtime_ms INTEGER NOT NULL,
-     scanned_at INTEGER NOT NULL
+     scanned_at INTEGER NOT NULL,
+     problem TEXT
    );
    CREATE INDEX files_track ON files(track_id);
    CREATE VIEW tracks_view AS

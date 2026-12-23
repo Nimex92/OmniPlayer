@@ -3,11 +3,14 @@ import type { DatabaseSync } from 'node:sqlite';
 import type { Config } from './config.ts';
 import { errorHandler, HttpError } from './http.ts';
 import { makeAuth, type AppEnv } from './auth.ts';
+import type { ScanResult } from './scanner/scan.ts';
 
 export interface AppDeps {
   db: DatabaseSync;
   config: Config;
   now?: () => number;
+  /** Reescaneo de la biblioteca (por defecto, scanLibrary sobre esta base y configuración). */
+  scan?: () => Promise<ScanResult>;
 }
 
 export function createApp(deps: AppDeps): Hono<AppEnv> {
