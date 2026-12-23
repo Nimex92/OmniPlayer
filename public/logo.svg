@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <!-- Provisional: aproximación al logo de Nimex hasta tener el archivo original. -->
+  <defs>
+    <linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#7c4dff"/>
+      <stop offset="1" stop-color="#d946ef"/>
+    </linearGradient>
+  </defs>
+  <g fill="none" stroke="url(#g)" stroke-width="3.4" stroke-linecap="round">
+    <path d="M34 8 A26 26 0 0 0 13 48"/>
+    <path d="M34 14.5 A19.5 19.5 0 0 0 18.5 44"/>
+    <path d="M34 21 A13 13 0 0 0 23.5 40"/>
+  </g>
+  <path fill="url(#g)" d="M41 9h3.6c2.4 5.6 7.2 7.6 9.6 10.6 3 3.8 3.2 9.4.2 15.4l-1.6-.8c1.8-4.4 1.6-8.4-.8-11-1.8-2-4.8-3.4-7.4-4.6V47c0 6-6 10.4-12.6 10.4-5.4 0-9.4-3.2-9.4-7.4 0-5.4 6-9.6 12.8-9.6 2.2 0 4 .4 5.6 1.2z"/>
+</svg>

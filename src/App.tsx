@@ -1,0 +1,55 @@
+import { useEffect } from 'react';
+import { Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
+import { useQueryClient } from '@tanstack/react-query';
+import { UNAUTHORIZED_EVENT } from './api/client.ts';
+import { ME_KEY, useSession } from './auth/useSession.ts';
+import { LoginPage } from './auth/LoginPage.tsx';
+import { InvitePage } from './auth/InvitePage.tsx';
+import { Layout } from './ui/Layout.tsx';
+import { AlbumsPage } from './library/AlbumsPage.tsx';
+import { ArtistsPage } from './library/ArtistsPage.tsx';
+
+/** Si la API responde 401 (sesión caducada o cuenta desactivada), a «Entrar» sin tocar la cola del reproductor. */
+function useUnauthorizedRedirect() {
+  const navigate = useNavigate();
+  const location = useLocation();
+  const qc = useQueryClient();
+  useEffect(() => {
+    const onUnauthorized = () => {
+      qc.setQueryData(ME_KEY, null);
+      if (location.pathname === '/entrar' || location.pathname.startsWith('/invitacion/')) return;
+      navigate(`/entrar?volver=${encodeURIComponent(location.pathname + location.search)}`, { replace: true });
+    };
+    window.addEventListener(UNAUTHORIZED_EVENT, onUnauthorized);
+    return () => window.removeEventListener(UNAUTHORIZED_EVENT, onUnauthorized);
+  }, [navigate, location, qc]);
+}
+
+function RequireUser({ children }: { children: React.ReactNode }) {
+  const { user, loading } = useSession();
+  const location = useLocation();
+  if (loading) return null;
+  if (!user) return <Navigate to={`/entrar?volver=${encodeURIComponent(location.pathname + location.search)}`} replace />;
+  return children;
+}
+
+export function App() {
+  useUnauthorizedRedirect();
+  return (
+    <Routes>
+      <Route path="/entrar" element={<LoginPage />} />
+      <Route path="/invitacion/:token" element={<InvitePage />} />
+      <Route
+        element={
+          <RequireUser>
+            <Layout />
+          </RequireUser>
+        }
+      >
+        <Route index element={<AlbumsPage />} />
+        <Route path="artistas" element={<ArtistsPage />} />
+      </Route>
+      <Route path="*" element={<Navigate to="/" replace />} />
+    </Routes>
+  );
+}

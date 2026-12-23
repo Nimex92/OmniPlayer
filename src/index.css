@@ -1,0 +1,60 @@
+@import 'tailwindcss';
+@import '@fontsource-variable/bricolage-grotesque';
+@import '@fontsource-variable/figtree';
+
+/*
+ * Paleta tomada del logo: violeta → magenta sobre una tinta ciruela (no un gris casi negro).
+ * Lo memorable es el reproductor: las ondas del logo acompañan a la canción que suena.
+ */
+@theme {
+  --color-ink: #150f1e;
+  --color-plum: #1f1730;
+  --color-plum-2: #2b2140;
+  --color-line: #3a2e52;
+  --color-fog: #f3eefb;
+  --color-haze: #b3a6c9;
+  --color-violet: #8b5cf6;
+  --color-orchid: #d946ef;
+  --font-display: 'Bricolage Grotesque Variable', system-ui, sans-serif;
+  --font-sans: 'Figtree Variable', system-ui, sans-serif;
+}
+
+:root {
+  color-scheme: dark;
+  background: var(--color-ink);
+  color: var(--color-fog);
+  font-family: var(--font-sans);
+  -webkit-tap-highlight-color: transparent;
+}
+
+body {
+  min-height: 100dvh;
+}
+
+h1, h2, h3 {
+  font-family: var(--font-display);
+  letter-spacing: -0.02em;
+}
+
+:focus-visible {
+  outline: 2px solid var(--color-orchid);
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+
+.bg-brand {
+  background-image: linear-gradient(135deg, var(--color-violet), var(--color-orchid));
+}
+
+.text-brand {
+  background-image: linear-gradient(135deg, #a78bfa, var(--color-orchid));
+  background-clip: text;
+  color: transparent;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}

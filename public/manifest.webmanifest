@@ -1,0 +1,12 @@
+{
+  "name": "OmniPlayer",
+  "short_name": "OmniPlayer",
+  "description": "Tu música del servidor de casa, sin anuncios.",
+  "lang": "es",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#150f1e",
+  "theme_color": "#150f1e",
+  "icons": [{ "src": "/logo.svg", "sizes": "any", "type": "image/svg+xml" }]
+}
