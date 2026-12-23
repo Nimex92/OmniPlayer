@@ -60,14 +60,15 @@ async function folderCover(absFile: string): Promise<string | null> {
 }
 
 /** Procesa un archivo (nuevo o cambiado) y lo deja en `tracks`, `files` y el índice. Devuelve si la pista es nueva. */
-export async function indexFile(db: DatabaseSync, config: Config, abs: string, now = Date.now()): Promise<{ trackId: string | null; isNew: boolean; problem: string | null }> {
+/** knownHash: el hash del audio si ya se ha calculado (las subidas), para no repetirlo. */
+export async function indexFile(db: DatabaseSync, config: Config, abs: string, now = Date.now(), knownHash?: string): Promise<{ trackId: string | null; isNew: boolean; problem: string | null }> {
   const rel = relative(config.musicDir, abs).split(sep).join('/');
   const st = await stat(abs);
   const info = await readTrackFile(abs, rel);
   let id: string | null = null;
   if (info.problem !== 'no se puede leer') {
     try {
-      id = await audioHash(abs);
+      id = knownHash ?? (await audioHash(abs));
     } catch {
       info.problem = 'no se puede leer';
     }

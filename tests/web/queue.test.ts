@@ -66,3 +66,15 @@ describe('cola de reproducción', () => {
     expect(q.order.toSorted()).toEqual([0, 1, 2, 3]);
   });
 });
+
+describe('siguiente a mano', () => {
+  it('conserva «repetir una» y en la última vuelve a la primera', async () => {
+    const { manualNext } = await import('../../src/player/queue.ts');
+    const three = [1, 2, 3].map((n) => ({ id: `t${n}` }) as never);
+    const q = { ...createQueue(three, 0), repeat: 'one' as const };
+    const n = manualNext(q);
+    expect(n.index).toBe(1);
+    expect(n.repeat).toBe('one');
+    expect(manualNext({ ...n, index: 2 }).index).toBe(0);
+  });
+});

@@ -1,9 +1,10 @@
 import { spawn } from 'node:child_process';
 
 /** Ejecuta un programa y devuelve su salida estándar; falla si el código de salida no es 0. */
-export function run(cmd: string, args: string[], input?: Uint8Array): Promise<Buffer> {
+/** timeoutMs: pasado ese tiempo se mata el proceso (un ffmpeg colgado no ocupa un hueco de conversión para siempre). */
+export function run(cmd: string, args: string[], input?: Uint8Array, timeoutMs = 10 * 60_000): Promise<Buffer> {
   return new Promise((resolve, reject) => {
-    const p = spawn(cmd, args, { stdio: [input ? 'pipe' : 'ignore', 'pipe', 'pipe'] });
+    const p = spawn(cmd, args, { stdio: [input ? 'pipe' : 'ignore', 'pipe', 'pipe'], timeout: timeoutMs, killSignal: 'SIGKILL' });
     const out: Buffer[] = [];
     let err = '';
     p.stdout!.on('data', (d: Buffer) => out.push(d));

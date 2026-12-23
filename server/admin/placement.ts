@@ -1,4 +1,4 @@
-import { chmod, copyFile, mkdir, unlink, constants } from 'node:fs/promises';
+import { chmod, copyFile, link, mkdir, unlink, constants } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { extname, join, resolve, sep } from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
@@ -14,14 +14,33 @@ export type PlaceResult =
 
 export const UNIDENTIFIED_DIR = '_sin_identificar';
 
-/** Un segmento de ruta seguro: sin separadores ni caracteres prohibidos, sin puntos al principio, como mucho 120 caracteres. */
+const MAX_CHARS = 120;
+/** ext4 admite 255 bytes por nombre; dejamos sitio para « (12)» y la extensión. */
+const MAX_BYTES = 200;
+
+/** Corta a como mucho 120 caracteres y 200 bytes en UTF-8, sin partir un carácter (emojis incluidos). */
+function cut(s: string): string {
+  let out = '';
+  let bytes = 0;
+  let chars = 0;
+  for (const ch of s) {
+    const b = Buffer.byteLength(ch);
+    if (chars + ch.length > MAX_CHARS || bytes + b > MAX_BYTES) break;
+    out += ch;
+    bytes += b;
+    chars += ch.length;
+  }
+  return out;
+}
+
+/** Un segmento de ruta seguro: sin separadores ni caracteres prohibidos, sin puntos al principio, de longitud acotada. */
 export function sanitizeSegment(s: string): string {
-  const clean = s
-    .normalize('NFC')
-    .replace(/[/\\:*?"<>|\p{Cc}]/gu, '')
-    .replace(/^[.\s]+|[.\s]+$/g, '')
-    .slice(0, 120)
-    .trim();
+  const clean = cut(
+    s
+      .normalize('NFC')
+      .replace(/[/\\:*?"<>|\p{Cc}]/gu, '')
+      .replace(/^[.\s]+|[.\s]+$/g, ''),
+  ).trim();
   return clean && clean !== '.' && clean !== '..' ? clean : '_';
 }
 
@@ -32,15 +51,33 @@ function sanitizeFileName(name: string): string {
   return `${base}${ext}`;
 }
 
-/** Añade « (2)», « (3)»… antes de la extensión hasta encontrar un nombre libre. */
-function freeName(dir: string, file: string): string {
-  if (!existsSync(join(dir, file))) return file;
+const errCode = (e: unknown) => (e as NodeJS.ErrnoException).code;
+
+/**
+ * Pone el archivo en dir/file, o en « (2)», « (3)»… si ya existe: nunca sobrescribe, ni aunque dos subidas
+ * acaben en el mismo nombre a la vez. Primero prueba con un enlace duro (instantáneo si está en el mismo
+ * disco); si no se puede, copia. Devuelve el nombre usado.
+ */
+async function putUnique(src: string, dir: string, file: string): Promise<string> {
   const ext = extname(file);
   const base = file.slice(0, file.length - ext.length);
-  for (let i = 2; ; i++) {
-    const candidate = `${base} (${i})${ext}`;
-    if (!existsSync(join(dir, candidate))) return candidate;
+  for (let i = 1; i < 1000; i++) {
+    const name = i === 1 ? file : `${base} (${i})${ext}`;
+    const dest = join(dir, name);
+    if (existsSync(dest)) continue;
+    try {
+      try {
+        await link(src, dest);
+      } catch (e) {
+        if (!['EXDEV', 'EPERM', 'ENOTSUP', 'EMLINK'].includes(errCode(e) ?? '')) throw e;
+        await copyFile(src, dest, constants.COPYFILE_EXCL);
+      }
+      return name;
+    } catch (e) {
+      if (errCode(e) !== 'EEXIST') throw e;
+    }
   }
+  throw Object.assign(new Error('Demasiados archivos con ese nombre.'), { code: 'EEXIST' });
 }
 
 /**
@@ -70,12 +107,18 @@ export async function placeUpload(db: DatabaseSync, config: Config, partPath: st
     const root = resolve(config.musicDir);
     const dir = resolve(root, ...segments);
     if (!dir.startsWith(root + sep)) return { status: 'rejected', reason: 'Ruta no válida.' };
-    await mkdir(dir, { recursive: true });
-    const dest = join(dir, freeName(dir, fileName));
-    await copyFile(partPath, dest, constants.COPYFILE_EXCL);
+    let name: string;
+    try {
+      await mkdir(dir, { recursive: true });
+      name = await putUnique(partPath, dir, fileName);
+    } catch (e) {
+      console.error('No se ha podido guardar una subida:', e);
+      return { status: 'rejected', reason: `No se ha podido guardar en ${segments.join('/')} (${errCode(e) ?? 'error'}).` };
+    }
+    const dest = join(dir, name);
     await chmod(dest, 0o664);
-    const r = await indexFile(db, config, dest);
-    return { status: 'added', path: [...segments, dest.slice(dir.length + 1)].join('/'), trackId: r.trackId };
+    const r = await indexFile(db, config, dest, Date.now(), id);
+    return { status: 'added', path: [...segments, name].join('/'), trackId: r.trackId };
   } finally {
     await unlink(partPath).catch(() => {});
   }

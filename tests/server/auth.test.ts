@@ -117,6 +117,27 @@ describe('cuentas', () => {
     expect(await res.json()).toEqual({ error: 'Demasiados intentos. Espera unos minutos.' });
   });
 
+  it('20 intentos fallidos a la vez no se saltan el límite', async () => {
+    const t = makeTestApp();
+    await t.createUser('user', 'ana@test');
+    const all = await Promise.all(
+      Array.from({ length: 20 }, () => t.request('/api/v1/auth/login', { method: 'POST', json: { email: 'ana@test', password: 'mala-clave-1' } })),
+    );
+    expect(all.filter((r) => r.status === 429).length).toBeGreaterThanOrEqual(10);
+  });
+
+  it('un atacante desde otra IP no deja fuera al dueño de la cuenta', async () => {
+    const t = makeTestApp();
+    await t.createUser('admin', 'nimex@test');
+    const attacker = { 'cf-connecting-ip': '198.51.100.7' };
+    for (let i = 0; i < 10; i++) {
+      await t.request('/api/v1/auth/login', { method: 'POST', headers: attacker, json: { email: 'nimex@test', password: 'mala-clave-1' } });
+    }
+    expect((await t.request('/api/v1/auth/login', { method: 'POST', headers: attacker, json: { email: 'nimex@test', password: PASSWORD } })).status).toBe(429);
+    const owner = await t.request('/api/v1/auth/login', { method: 'POST', headers: { 'cf-connecting-ip': '192.168.1.40' }, json: { email: 'nimex@test', password: PASSWORD } });
+    expect(owner.status).toBe(200);
+  });
+
   it('bootstrapAdmin crea invitación para el primer admin y nada más', async () => {
     const t = makeTestApp({ env: { ADMIN_EMAIL: 'nimex@test' } });
     const first = bootstrapAdmin(t.db, t.config);

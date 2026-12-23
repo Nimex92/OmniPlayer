@@ -122,6 +122,21 @@ describe('subir música', () => {
     expect(r).toMatchObject({ status: 'added', path: "Ñandú/Pampa/«x», 'y' #1.flac" });
   });
 
+  it('dos subidas a la vez con el mismo nombre de destino se guardan las dos', async () => {
+    const a = song({ title: 'Intro', artist: 'A', album: 'B' });
+    const b = song({ title: 'Intro 2', artist: 'A', album: 'B' });
+    const [ra, rb] = await Promise.all([upload(a, 'CD1/01 Intro.flac'), upload(b, 'CD2/01 Intro.flac')]);
+    expect([ra.status, rb.status]).toEqual(['added', 'added']);
+    expect(readdirSync(join(t.config.musicDir, 'A/B')).toSorted()).toEqual(['01 Intro (2).flac', '01 Intro.flac']);
+  });
+
+  it('si no se puede guardar, responde «rechazada» en vez de un error 500', async () => {
+    writeFileSync(join(t.config.musicDir, 'Bloqueo'), 'soy un archivo, no una carpeta');
+    const r = await upload(song({ title: 'X', artist: 'Bloqueo', album: 'B' }), 'x.flac');
+    expect(r.status).toBe('rejected');
+    expect(r.reason).toMatch(/No se ha podido guardar/);
+  });
+
   it('un usuario normal recibe 403', async () => {
     const u = await t.createUser();
     expect((await t.request('/api/v1/admin/uploads', { method: 'POST', token: u.token, json: { name: 'a', relativePath: 'a', size: 1 } })).status).toBe(403);
@@ -143,6 +158,13 @@ describe('sanitizeSegment', () => {
     expect(sanitizeSegment('a/b\\c:d*e?f"g<h>i|j')).toBe('abcdefghij');
     expect(sanitizeSegment('.oculto. ')).toBe('oculto');
     expect(sanitizeSegment('x'.repeat(300))).toHaveLength(120);
+  });
+
+  it('corta por bytes sin partir emojis', () => {
+    const cut = sanitizeSegment('😀'.repeat(100));
+    expect(Buffer.byteLength(cut)).toBeLessThanOrEqual(200);
+    expect(cut).toBe('😀'.repeat(50));
+    expect(Buffer.byteLength(sanitizeSegment('音'.repeat(150)))).toBeLessThanOrEqual(200);
   });
 });
 

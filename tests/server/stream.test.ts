@@ -175,3 +175,21 @@ describe('GET /tracks/{id}/stream', () => {
     expect((await t.request(`/api/v1/tracks/${ids.flac}/stream`, { token: u.token })).status).toBe(401);
   });
 });
+
+describe('límite de conversiones simultáneas', () => {
+  it('nunca hay más de 2 ffmpeg a la vez', async () => {
+    const dir = tmpDir();
+    let running = 0;
+    let peak = 0;
+    const cache = new TranscodeCache(dir, undefined, async (_s, d) => {
+      running++;
+      peak = Math.max(peak, running);
+      await new Promise((r) => setTimeout(r, 30));
+      writeFileSync(d, 'aac');
+      running--;
+    });
+    const paths = await Promise.all(Array.from({ length: 8 }, (_, i) => cache.get(`t${i}`, '/x.flac')));
+    expect(paths).toHaveLength(8);
+    expect(peak).toBe(2);
+  });
+});

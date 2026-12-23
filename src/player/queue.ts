@@ -54,3 +54,9 @@ export function cycleRepeat(q: Queue): Queue {
   const nextMode = { off: 'all', all: 'one', one: 'off' } as const;
   return { ...q, repeat: nextMode[q.repeat] };
 }
+
+/** «Siguiente» a mano: salta aunque esté en «repetir una» (y la conserva); en la última vuelve a la primera. */
+export function manualNext(q: Queue): Queue {
+  const n = next({ ...q, repeat: q.repeat === 'one' ? 'off' : q.repeat });
+  return { ...(n ?? { ...q, index: 0 }), repeat: q.repeat };
+}

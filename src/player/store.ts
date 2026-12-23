@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import type { Track } from '../api/types.ts';
-import { createQueue, currentTrack, cycleRepeat, next as nextInQueue, prev as prevInQueue, toggleShuffle, type Queue } from './queue.ts';
+import { createQueue, currentTrack, cycleRepeat, manualNext, next as nextInQueue, prev as prevInQueue, toggleShuffle, type Queue } from './queue.ts';
 import { engine } from './audio.ts';
 
 export type Quality = 'auto' | 'original' | 'light';
@@ -63,9 +63,7 @@ export const usePlayer = create<PlayerState>((set, get) => {
       const q = get().queue;
       if (!q) return;
       engine.finishPlay(false);
-      // «Siguiente» a mano en la última canción vuelve a la primera (sin repetir una).
-      const n = nextInQueue({ ...q, repeat: q.repeat === 'one' ? 'off' : q.repeat }) ?? { ...q, index: 0 };
-      go(n);
+      go(manualNext(q));
     },
     prev: () => {
       const q = get().queue;

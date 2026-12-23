@@ -11,11 +11,26 @@ export class TranscodeCache {
   private readonly dir: string;
   private readonly maxBytes: number;
   private readonly convert: (src: string, dest: string) => Promise<void>;
+  private readonly maxParallel: number;
+  private active = 0;
+  private readonly waiting: (() => void)[] = [];
 
-  constructor(dir: string, maxBytes = 20 * GiB, convert = transcodeAac) {
+  /** maxParallel: conversiones a la vez (el servidor tiene 4 núcleos; el resto espera su turno). */
+  constructor(dir: string, maxBytes = 20 * GiB, convert = transcodeAac, maxParallel = 2) {
     this.dir = dir;
     this.maxBytes = maxBytes;
     this.convert = convert;
+    this.maxParallel = maxParallel;
+  }
+
+  private async slot(): Promise<() => void> {
+    if (this.active >= this.maxParallel) await new Promise<void>((r) => this.waiting.push(r));
+    else this.active++;
+    return () => {
+      const next = this.waiting.shift();
+      if (next) next();
+      else this.active--;
+    };
   }
 
   get(trackId: string, srcAbs: string): Promise<string> {
@@ -30,12 +45,15 @@ export class TranscodeCache {
 
   private async produce(dest: string, src: string): Promise<string> {
     const part = `${dest}.part`;
+    const release = await this.slot();
     try {
       await this.convert(src, part);
       await rename(part, dest);
     } catch (e) {
       await rm(part, { force: true });
       throw e;
+    } finally {
+      release();
     }
     await this.evict(dest).catch((e) => console.error('No se ha podido limpiar la caché de conversiones:', e));
     return dest;

@@ -12,6 +12,7 @@ export const SESSION_TTL = 90 * DAY;
 export const INVITE_TTL = 7 * DAY;
 const LOGIN_WINDOW = 15 * 60_000;
 const LOGIN_MAX_FAILS = 10;
+const LOGIN_MAX_FAILS_PER_EMAIL = 100;
 
 export interface PublicUser {
   id: string;
@@ -70,25 +71,59 @@ export function bootstrapAdmin(db: DatabaseSync, config: Config, now = Date.now(
   return { inviteUrl: inviteUrl(config, createInvite(db, now, config.adminEmail, 'admin', null)) };
 }
 
-/** Límite de intentos fallidos de inicio de sesión, por IP y por correo. */
+/**
+ * Límite de intentos de inicio de sesión. Se cuenta cada intento ANTES de comprobar la contraseña (si no,
+ * muchos a la vez pasarían todos) y se descuenta si sale bien. Claves: la IP (10), la pareja IP+correo (10) y el
+ * correo solo (100): así un atacante no deja fuera al dueño de la cuenta desde otra IP, y un ataque repartido entre
+ * muchas IPs también acaba frenado.
+ */
 class LoginLimiter {
-  private fails = new Map<string, { count: number; first: number }>();
-  blocked(keys: string[], now: number): boolean {
-    return keys.some((k) => {
-      const e = this.fails.get(k);
-      if (e && now - e.first > LOGIN_WINDOW) this.fails.delete(k);
-      return (this.fails.get(k)?.count ?? 0) >= LOGIN_MAX_FAILS;
-    });
+  private hits = new Map<string, { count: number; first: number }>();
+  /** Cuenta el intento; devuelve false (sin contarlo) si alguna clave ya está al máximo. */
+  take(keys: [string, number][], now: number): boolean {
+    for (const [k] of keys) {
+      const e = this.hits.get(k);
+      if (e && now - e.first > LOGIN_WINDOW) this.hits.delete(k);
+    }
+    if (keys.some(([k, max]) => (this.hits.get(k)?.count ?? 0) >= max)) return false;
+    for (const [k] of keys) {
+      const e = this.hits.get(k);
+      if (e) e.count++;
+      else this.hits.set(k, { count: 1, first: now });
+    }
+    if (this.hits.size > 10_000) this.prune(now);
+    return true;
   }
-  fail(keys: string[], now: number) {
-    for (const k of keys) {
-      const e = this.fails.get(k);
-      if (!e || now - e.first > LOGIN_WINDOW) this.fails.set(k, { count: 1, first: now });
-      else e.count++;
+  /** Descuenta un intento que salió bien. */
+  undo(keys: [string, number][]) {
+    for (const [k] of keys) {
+      const e = this.hits.get(k);
+      if (e && --e.count <= 0) this.hits.delete(k);
     }
   }
-  reset(key: string) {
-    this.fails.delete(key);
+  private prune(now: number) {
+    for (const [k, e] of this.hits) if (now - e.first > LOGIN_WINDOW) this.hits.delete(k);
+  }
+}
+
+/** Como mucho 4 comprobaciones de contraseña (scrypt) a la vez: el resto espera, y el audio no se queda sin hilos. */
+class Gate {
+  private active = 0;
+  private waiting: (() => void)[] = [];
+  private readonly max: number;
+  constructor(max: number) {
+    this.max = max;
+  }
+  async run<T>(fn: () => Promise<T>): Promise<T> {
+    if (this.active >= this.max) await new Promise<void>((r) => this.waiting.push(r));
+    else this.active++;
+    try {
+      return await fn();
+    } finally {
+      const next = this.waiting.shift();
+      if (next) next();
+      else this.active--;
+    }
   }
 }
 
@@ -114,6 +149,7 @@ export interface Auth {
 
 export function makeAuth(db: DatabaseSync, now: () => number): Auth {
   const limiter = new LoginLimiter();
+  const scryptGate = new Gate(4);
   const q = {
     userByEmail: db.prepare('SELECT * FROM users WHERE email = ?'),
     session: db.prepare(
@@ -158,16 +194,18 @@ export function makeAuth(db: DatabaseSync, now: () => number): Auth {
     const b = await readJson(c);
     const addr = email(b.email);
     const pass = typeof b.password === 'string' ? b.password : '';
-    const keys = [`ip:${clientIp(c)}`, `email:${addr}`];
-    if (limiter.blocked(keys, now())) throw new HttpError(429, 'Demasiados intentos. Espera unos minutos.');
+    const ip = clientIp(c);
+    const keys: [string, number][] = [
+      [`ip:${ip}`, LOGIN_MAX_FAILS],
+      [`pair:${ip}\n${addr}`, LOGIN_MAX_FAILS],
+      [`email:${addr}`, LOGIN_MAX_FAILS_PER_EMAIL],
+    ];
+    if (!limiter.take(keys, now())) throw new HttpError(429, 'Demasiados intentos. Espera unos minutos.');
     const user = q.userByEmail.get(addr) as UserRow | undefined;
-    const ok = await verifyPassword(pass, user?.password_hash ?? DUMMY_HASH);
-    if (!user || !user.password_hash || !ok) {
-      limiter.fail(keys, now());
-      throw new HttpError(401, 'Correo o contraseña incorrectos.');
-    }
+    const ok = await scryptGate.run(() => verifyPassword(pass, user?.password_hash ?? DUMMY_HASH));
+    if (!user || !user.password_hash || !ok) throw new HttpError(401, 'Correo o contraseña incorrectos.');
+    limiter.undo(keys);
     if (user.disabled) throw new HttpError(403, 'Tu cuenta está desactivada. Habla con el administrador.');
-    limiter.reset(`email:${addr}`);
     return startSession(c, user);
   });
 
