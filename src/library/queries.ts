@@ -4,10 +4,10 @@ import type { Album, Artist, Page, SearchResult, Track } from '../api/types.ts';
 
 const PAGE = 50;
 
-export const useAlbums = () =>
+export const useAlbums = (sort: 'title' | 'recent' = 'title') =>
   useInfiniteQuery({
-    queryKey: ['albums'],
-    queryFn: ({ pageParam }) => api<Page<Album>>(`/albums?limit=${PAGE}&offset=${pageParam}`),
+    queryKey: ['albums', 'pages', sort],
+    queryFn: ({ pageParam }) => api<Page<Album>>(`/albums?limit=${PAGE}&offset=${pageParam}&sort=${sort}`),
     initialPageParam: 0,
     getNextPageParam: (last, pages) => {
       const loaded = pages.reduce((n, p) => n + p.items.length, 0);

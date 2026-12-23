@@ -1,3 +1,4 @@
+import { btnMd, secondaryButton } from '../ui/Field.tsx';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { RefreshCw } from 'lucide-react';
 import { api } from '../api/client.ts';
@@ -48,7 +49,7 @@ export function LibraryPage() {
               ? `Último escaneo: ${new Date(s.lastScan.at).toLocaleString('es-ES')}. ${s.lastScan.added} nuevas, ${s.lastScan.updated} actualizadas, ${s.lastScan.removed} quitadas.`
               : 'Aún no se ha escaneado la carpeta de música.'}
         </p>
-        <button type="button" onClick={rescan} disabled={s.scanning} className="mt-4 flex items-center gap-2 rounded-full border border-line px-5 py-2.5 font-semibold disabled:opacity-50">
+        <button type="button" onClick={rescan} disabled={s.scanning} className={`${secondaryButton} ${btnMd} mt-4`}>
           <RefreshCw className={`size-4 ${s.scanning ? 'animate-spin' : ''}`} aria-hidden /> Volver a escanear
         </button>
       </div>
@@ -59,7 +60,7 @@ export function LibraryPage() {
         {!!problems.data?.items.length && (
           <>
             <p className="mb-3 text-sm text-haze">Suenan igual, pero se muestran con el nombre del archivo o están repetidos. En una fase futura podrás corregirlos desde aquí.</p>
-            <ul aria-label="Archivos con problemas" className="flex flex-col divide-y divide-line/60 rounded-xl bg-plum-2">
+            <ul aria-label="Archivos con problemas" className="flex flex-col divide-y divide-line/60 rounded-md bg-plum-2">
               {problems.data.items.map((p) => (
                 <li key={`${p.path}-${p.problem}`} className="flex items-center justify-between gap-4 px-4 py-2.5 text-sm">
                   <span className="min-w-0 truncate">{p.path}</span>

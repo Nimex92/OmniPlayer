@@ -3,7 +3,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import { api, ApiError } from '../api/client.ts';
 import type { User } from '../api/types.ts';
-import { BrandHeader } from '../ui/Brand.tsx';
+import { AuthShell, BrandHeader } from '../ui/Brand.tsx';
 import { ErrorText, Field, PrimaryButton } from '../ui/Field.tsx';
 import { ME_KEY } from './useSession.ts';
 
@@ -35,7 +35,7 @@ export function LoginPage() {
   };
 
   return (
-    <main className="mx-auto flex min-h-dvh max-w-sm flex-col justify-center px-6 py-12">
+    <AuthShell>
       <BrandHeader subtitle="Tu música, en casa y fuera de ella." />
       <form onSubmit={submit} className="flex flex-col gap-4">
         <Field label="Correo" name="email" type="email" autoComplete="username" required />
@@ -46,6 +46,6 @@ export function LoginPage() {
         </PrimaryButton>
       </form>
       <p className="mt-8 text-center text-sm text-haze">¿No tienes cuenta? Pide una invitación a quien administra el servidor.</p>
-    </main>
+    </AuthShell>
   );
 }

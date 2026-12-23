@@ -4,7 +4,7 @@ import { Copy } from 'lucide-react';
 import { api, ApiError } from '../api/client.ts';
 import type { User } from '../api/types.ts';
 import { useSession } from '../auth/useSession.ts';
-import { ErrorText, Field, PrimaryButton } from '../ui/Field.tsx';
+import { btnMd, btnSm, dangerButton, ErrorText, Field, inputClass, PrimaryButton, secondaryButton } from '../ui/Field.tsx';
 import { Loading, Problem } from '../ui/States.tsx';
 
 interface AdminUser extends User {
@@ -65,7 +65,7 @@ export function UsersPage() {
             <label htmlFor="invite-role" className="text-sm font-medium text-haze">
               Rol
             </label>
-            <select id="invite-role" name="role" className="rounded-xl border border-line bg-plum-2 px-4 py-3">
+            <select id="invite-role" name="role" className={inputClass}>
               <option value="user">Familia</option>
               <option value="admin">Administrador</option>
             </select>
@@ -77,14 +77,14 @@ export function UsersPage() {
         </div>
         {link && (
           <div className="mt-4 flex gap-2">
-            <input aria-label="Enlace de invitación" readOnly value={link} onFocus={(e) => e.target.select()} className="min-w-0 flex-1 rounded-xl border border-line bg-ink px-4 py-3 text-sm" />
+            <input aria-label="Enlace de invitación" readOnly value={link} onFocus={(e) => e.target.select()} className={`${inputClass} min-w-0 flex-1 bg-ink text-sm`} />
             <button
               type="button"
               onClick={async () => {
                 await navigator.clipboard?.writeText(link).catch(() => {});
                 setCopied(true);
               }}
-              className="flex items-center gap-2 rounded-xl border border-line px-4 font-semibold"
+              className={`${secondaryButton} ${btnMd}`}
             >
               <Copy className="size-4" aria-hidden /> {copied ? 'Copiado' : 'Copiar enlace'}
             </button>
@@ -99,14 +99,14 @@ export function UsersPage() {
           <h2 className="mb-3 text-xl font-bold">Invitaciones pendientes</h2>
           <ul aria-label="Invitaciones pendientes" className="flex flex-col gap-2">
             {q.data.invites.map((i) => (
-              <li key={i.id} className="flex items-center justify-between gap-4 rounded-xl bg-plum-2 px-4 py-3">
+              <li key={i.id} className="flex items-center justify-between gap-4 rounded-md bg-plum-2 px-4 py-3 transition-colors hover:bg-plum-3">
                 <span className="min-w-0">
                   <span className="block truncate font-medium">{i.email}</span>
                   <span className="block text-sm text-haze">
                     {roleName(i.role)}, caduca el {date(i.expiresAt)}
                   </span>
                 </span>
-                <button type="button" onClick={() => act.mutate({ path: `/admin/invites/${encodeURIComponent(i.id)}`, method: 'DELETE' })} className="text-sm font-semibold text-haze hover:text-fog">
+                <button type="button" onClick={() => act.mutate({ path: `/admin/invites/${encodeURIComponent(i.id)}`, method: 'DELETE' })} className={`${dangerButton} ${btnSm}`}>
                   Anular
                 </button>
               </li>
@@ -120,7 +120,7 @@ export function UsersPage() {
           <h2 className="mb-3 text-xl font-bold">Cuentas</h2>
           <ul aria-label="Cuentas" className="flex flex-col gap-2">
             {q.data.users.map((u) => (
-              <li key={u.id} className={`flex flex-col gap-3 rounded-xl bg-plum-2 px-4 py-3 sm:flex-row sm:items-center ${u.disabled ? 'opacity-60' : ''}`}>
+              <li key={u.id} className={`flex flex-col gap-3 rounded-md bg-plum-2 px-4 py-3 transition-colors hover:bg-plum-3 sm:flex-row sm:items-center ${u.disabled ? 'opacity-60' : ''}`}>
                 <span className="min-w-0 flex-1">
                   <span className="block truncate font-medium">
                     {u.name} {u.id === me?.id && <span className="text-sm text-haze">(tú)</span>}
@@ -130,16 +130,16 @@ export function UsersPage() {
                     {u.disabled ? ', desactivada' : ''}. {u.lastLoginAt ? `Entró por última vez el ${date(u.lastLoginAt)}.` : 'Aún no ha entrado.'}
                   </span>
                 </span>
-                <span className="flex gap-2 text-sm font-semibold">
-                  <button type="button" className="rounded-lg border border-line px-3 py-1.5" onClick={() => act.mutate({ path: `/admin/users/${u.id}`, method: 'PATCH', json: { role: u.role === 'admin' ? 'user' : 'admin' } })}>
+                <span className="flex flex-wrap gap-2 text-sm">
+                  <button type="button" className={`${secondaryButton} ${btnSm}`} onClick={() => act.mutate({ path: `/admin/users/${u.id}`, method: 'PATCH', json: { role: u.role === 'admin' ? 'user' : 'admin' } })}>
                     {u.role === 'admin' ? 'Quitar administrador' : 'Hacer administrador'}
                   </button>
-                  <button type="button" className="rounded-lg border border-line px-3 py-1.5" onClick={() => act.mutate({ path: `/admin/users/${u.id}`, method: 'PATCH', json: { disabled: !u.disabled } })}>
+                  <button type="button" className={`${secondaryButton} ${btnSm}`} onClick={() => act.mutate({ path: `/admin/users/${u.id}`, method: 'PATCH', json: { disabled: !u.disabled } })}>
                     {u.disabled ? 'Reactivar' : 'Desactivar'}
                   </button>
                   <button
                     type="button"
-                    className="rounded-lg border border-orchid/50 px-3 py-1.5 text-pink-200"
+                    className={`${dangerButton} ${btnSm}`}
                     onClick={() => {
                       if (confirm(`¿Borrar la cuenta de ${u.name}? No se puede deshacer; su historial de escuchas se conserva sin nombre.`)) {
                         act.mutate({ path: `/admin/users/${u.id}`, method: 'DELETE' });

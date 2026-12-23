@@ -1,6 +1,11 @@
+import { Equalizer } from '../library/TrackList.tsx';
+import { alertClass } from './Field.tsx';
+
+/** Cargando: las barras del ecualizador moviéndose, y el texto para lectores de pantalla. */
 export function Loading() {
   return (
-    <p className="py-8 text-haze" role="status">
+    <p className="flex items-center gap-3 py-10 text-haze" role="status">
+      <Equalizer playing />
       Cargando…
     </p>
   );
@@ -8,7 +13,7 @@ export function Loading() {
 
 export function Problem({ error }: { error: Error }) {
   return (
-    <p role="alert" className="rounded-xl bg-orchid/10 px-4 py-3 text-pink-200">
+    <p role="alert" className={alertClass}>
       {error.message}
     </p>
   );

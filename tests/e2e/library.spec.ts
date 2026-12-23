@@ -43,3 +43,13 @@ test('una búsqueda sin resultados lo dice', async ({ page }) => {
   await page.getByRole('searchbox', { name: 'Buscar' }).fill('zzzzzz');
   await expect(page.getByText('No hay nada con «zzzzzz» en la biblioteca.')).toBeVisible();
 });
+
+test('la lista de álbumes se puede ordenar por los añadidos hace poco', async ({ page }) => {
+  await page.goto('/albumes');
+  const recent = page.getByRole('button', { name: 'Añadidos hace poco' });
+  await expect(page.getByRole('button', { name: 'A–Z' })).toHaveAttribute('aria-pressed', 'true');
+  await recent.click();
+  await expect(recent).toHaveAttribute('aria-pressed', 'true');
+  await expect(page).toHaveURL(/\/albumes\?orden=recientes/);
+  await expect(page.getByRole('main').getByRole('list', { name: 'Álbumes' }).getByRole('listitem')).not.toHaveCount(0);
+});

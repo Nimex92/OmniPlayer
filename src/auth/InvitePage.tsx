@@ -3,7 +3,7 @@ import { useNavigate, useParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, ApiError } from '../api/client.ts';
 import type { User } from '../api/types.ts';
-import { BrandHeader } from '../ui/Brand.tsx';
+import { AuthShell, BrandHeader } from '../ui/Brand.tsx';
 import { ErrorText, Field, PrimaryButton } from '../ui/Field.tsx';
 import { ME_KEY } from './useSession.ts';
 
@@ -39,7 +39,7 @@ export function InvitePage() {
   };
 
   return (
-    <main className="mx-auto flex min-h-dvh max-w-sm flex-col justify-center px-6 py-12">
+    <AuthShell>
       <BrandHeader subtitle="Crea tu cuenta para escuchar la música de casa." />
       {invite.isPending && <p className="text-center text-haze">Comprobando la invitación…</p>}
       {invite.isError && <ErrorText>{invite.error.message} Pide un enlace nuevo a quien administra el servidor.</ErrorText>}
@@ -57,6 +57,6 @@ export function InvitePage() {
           </PrimaryButton>
         </form>
       )}
-    </main>
+    </AuthShell>
   );
 }

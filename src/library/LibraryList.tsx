@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { NavLink } from 'react-router-dom';
 import { useAlbumList, useArtists } from './queries.ts';
 import { Cover } from './Cover.tsx';
+import { Chip } from '../ui/Field.tsx';
 
 type Filter = 'all' | 'artists' | 'albums';
 const collator = new Intl.Collator('es', { sensitivity: 'base', numeric: true });
@@ -22,14 +23,9 @@ export function LibraryList({ compact = false }: { compact?: boolean }) {
   ].toSorted((x, y) => collator.compare(x.name, y.name));
 
   const chip = (value: Filter, label: string) => (
-    <button
-      type="button"
-      aria-pressed={filter === value}
-      onClick={() => setFilter(filter === value ? 'all' : value)}
-      className={`rounded-full px-3 py-1.5 text-sm font-medium transition-colors ${filter === value ? 'bg-fog text-ink' : 'bg-plum-2 text-fog hover:bg-plum-3'}`}
-    >
+    <Chip pressed={filter === value} onClick={() => setFilter(filter === value ? 'all' : value)}>
       {label}
-    </button>
+    </Chip>
   );
 
   return (

@@ -62,7 +62,7 @@ export function HomePage() {
           </li>
         ))}
       </ul>
-      <Shelf title="Añadidos hace poco" label="Añadidos hace poco">
+      <Shelf title="Añadidos hace poco" to="/albumes?orden=recientes" label="Añadidos hace poco">
         {(added.data ?? []).map((a) => (
           <AlbumCard key={a.id} album={a} />
         ))}

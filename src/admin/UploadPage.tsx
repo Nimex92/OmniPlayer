@@ -1,3 +1,4 @@
+import { btnMd, secondaryButton } from '../ui/Field.tsx';
 import { useRef, useState, type DragEvent } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { FolderUp, Upload } from 'lucide-react';
@@ -101,7 +102,7 @@ export function UploadPage() {
             <Upload className="size-4" aria-hidden /> Elegir archivos
             <input type="file" multiple accept="audio/*,.flac,.mp3,.m4a,.ogg,.opus,.wav" className="sr-only" onChange={(e) => fromInput(e.target.files)} />
           </label>
-          <label className="flex cursor-pointer items-center gap-2 rounded-full border border-line px-5 py-2.5 font-semibold focus-within:outline-2 focus-within:outline-orchid">
+          <label className={`${secondaryButton} ${btnMd} cursor-pointer focus-within:outline-2 focus-within:outline-orchid`}>
             <FolderUp className="size-4" aria-hidden /> Elegir carpeta
             <input type="file" className="sr-only" {...{ webkitdirectory: '' }} onChange={(e) => fromInput(e.target.files)} />
           </label>
@@ -113,7 +114,7 @@ export function UploadPage() {
           <p className="mb-3 text-sm text-haze" role="status">
             {active ? `Subiendo: ${mb(sent)} de ${mb(total)}.` : `Terminado: ${items.length} ${items.length === 1 ? 'archivo' : 'archivos'}.`} Si se corta, vuelve a elegir los mismos archivos y seguirá donde se quedó.
           </p>
-          <ul aria-label="Subidas" className="flex flex-col divide-y divide-line/60 rounded-xl bg-plum-2">
+          <ul aria-label="Subidas" className="flex flex-col divide-y divide-line/60 rounded-md bg-plum-2">
             {items.map((i) => (
               <li key={i.key} className="px-4 py-3">
                 <div className="flex items-baseline justify-between gap-4">

@@ -9,7 +9,10 @@ import { QualitySetting } from './QualitySetting.tsx';
 import { Waves } from './Waves.tsx';
 import { useCoverColor } from '../ui/coverColor.ts';
 
-/** Reproductor a pantalla completa. */
+/**
+ * Reproductor a pantalla completa, teñido con el color de la portada.
+ * Móvil: portada a todo lo ancho y los controles debajo. Escritorio: portada grande a la izquierda y controles a la derecha.
+ */
 export function NowPlaying() {
   const track = usePlayer((s) => s.current);
   const isPlaying = usePlayer((s) => s.isPlaying);
@@ -23,57 +26,67 @@ export function NowPlaying() {
   }, []);
 
   if (!track) return null;
+  const close = () => ref.current?.close();
   return (
     <dialog
       ref={ref}
       aria-label="Reproduciendo"
       onClose={() => setExpanded(false)}
       className="m-0 h-dvh max-h-none w-screen max-w-none bg-ink p-0 text-fog backdrop:bg-ink"
-      style={{ backgroundImage: `linear-gradient(180deg, ${color} 0%, color-mix(in oklab, ${color} 40%, var(--color-ink)) 45%, var(--color-ink) 100%)` }}
+      style={{ backgroundImage: `linear-gradient(180deg, ${color} 0%, color-mix(in oklab, ${color} 40%, var(--color-ink)) 50%, var(--color-ink) 100%)` }}
     >
-      <div className="mx-auto flex min-h-full max-w-md flex-col px-6 pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1.5rem,env(safe-area-inset-bottom))]">
-        <div className="flex items-center justify-between">
-          <button type="button" onClick={() => ref.current?.close()} aria-label="Cerrar reproductor" className="-ml-2 rounded-full p-2 text-haze hover:text-fog">
+      <div className="mx-auto flex min-h-full max-w-md flex-col px-6 pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1.5rem,env(safe-area-inset-bottom))] md:max-w-5xl md:px-10">
+        <header className="grid grid-cols-[2.75rem_minmax(0,1fr)_2.75rem] items-center">
+          <button type="button" onClick={close} aria-label="Cerrar reproductor" className="-ml-2 grid size-11 place-items-center rounded-full text-fog/80 transition hover:scale-105 hover:text-fog">
             <ChevronDown className="size-7" aria-hidden />
           </button>
-          <span className="text-sm text-haze">Reproduciendo</span>
-          <span className="size-11" />
-        </div>
+          <Link to={`/albumes/${track.albumId}`} onClick={close} className="min-w-0 text-center hover:underline">
+            <span className="flex items-center justify-center gap-1.5 text-[11px] font-semibold tracking-wide text-fog/70">
+              <span className="h-3.5">
+                <Waves playing={isPlaying} />
+              </span>
+              Reproduciendo desde el álbum
+            </span>
+            <span className="block truncate text-sm font-bold">{track.album}</span>
+          </Link>
+        </header>
 
-        <div className="my-8 flex items-center justify-center gap-3">
-          <div className="h-40 opacity-90">
-            <Waves playing={isPlaying} />
+        <div className="flex flex-1 flex-col md:grid md:grid-cols-[minmax(0,1fr)_minmax(0,24rem)] md:items-center md:gap-12">
+          <div className="my-8 md:my-10">
+            <Cover
+              trackId={track.hasCover ? track.id : null}
+              alt={`Carátula de ${track.album}`}
+              size={600}
+              className="mx-auto w-full max-w-[min(100%,58vh)] rounded-lg shadow-[0_16px_56px_rgb(0_0_0/0.6)]"
+            />
           </div>
-          <Cover trackId={track.hasCover ? track.id : null} alt={`Carátula de ${track.album}`} size={600} className="w-full max-w-72 rounded-lg shadow-[0_12px_48px_rgb(0_0_0/0.6)]" />
-        </div>
 
-        <div className="min-w-0">
-          <h2 className="truncate text-2xl font-bold">{track.title}</h2>
-          <p className="truncate text-haze">
-            <Link to={`/artistas/${track.artistId}`} onClick={() => ref.current?.close()} className="hover:underline">
-              {track.artist}
-            </Link>
-            {' · '}
-            <Link to={`/albumes/${track.albumId}`} onClick={() => ref.current?.close()} className="hover:underline">
-              {track.album}
-            </Link>
-          </p>
-        </div>
+          <div className="flex flex-col">
+            <div className="min-w-0">
+              <h2 className="truncate font-display text-2xl font-bold md:text-4xl md:leading-tight">{track.title}</h2>
+              <p className="truncate text-fog/70 md:text-lg">
+                <Link to={`/artistas/${track.artistId}`} onClick={close} className="hover:text-fog hover:underline">
+                  {track.artist}
+                </Link>
+              </p>
+            </div>
 
-        <div className="mt-6">
-          <Seek />
-        </div>
+            <div className="mt-6">
+              <Seek />
+            </div>
 
-        <div className="mt-4 flex items-center justify-between">
-          <ShuffleButton />
-          <Prev className="size-14 text-fog" />
-          <PlayPause size="lg" />
-          <Next className="size-14 text-fog" />
-          <RepeatButton />
-        </div>
+            <div className="mt-4 flex items-center justify-between">
+              <ShuffleButton />
+              <Prev className="size-14 text-fog" />
+              <PlayPause size="lg" />
+              <Next className="size-14 text-fog" />
+              <RepeatButton />
+            </div>
 
-        <div className="mt-auto pt-10">
-          <QualitySetting />
+            <div className="mt-auto pt-10 md:mt-10 md:pt-0">
+              <QualitySetting />
+            </div>
+          </div>
         </div>
       </div>
     </dialog>

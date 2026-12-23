@@ -53,7 +53,8 @@ test('con ahorro de datos se pide la versión ligera', async ({ page }) => {
   await playPapercut(page);
   await player(page).getByRole('button', { name: 'Abrir reproductor' }).click();
   const sheet = page.getByRole('dialog', { name: 'Reproduciendo' });
-  await sheet.getByRole('radio', { name: 'Ahorro de datos' }).check();
+  await sheet.getByText('Ahorro de datos', { exact: true }).click();
+  await expect(sheet.getByRole('radio', { name: 'Ahorro de datos' })).toBeChecked();
   const req = page.waitForRequest((r) => r.url().includes('/stream?quality=light'));
   await sheet.getByRole('button', { name: 'Siguiente' }).click();
   await req;
