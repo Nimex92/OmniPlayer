@@ -8,17 +8,27 @@ import { deviceLabel, isDifferent, snapshot } from './snapshot.ts';
 const EVERY_MS = 15_000;
 let restoring = false;
 let lastUserId: string | null = null;
+/** Hay algo hecho aquí que el servidor aún no tiene (y que, por tanto, no debe pisar lo de otro dispositivo). */
+let dirty = false;
 
 const current = (s: PlayerState) => snapshot(s.queue, s.positionMs, deviceLabel(navigator.userAgent));
 
-/** Guarda lo que suena. Al cerrar la página va con `keepalive`, para que llegue aunque la pestaña ya no exista. */
+/**
+ * Guarda lo que suena. Al cerrar la página va con `keepalive`, para que llegue aunque la pestaña ya no exista.
+ * Solo si aquí suena algo o hay un cambio sin guardar: una pestaña en pausa que nadie ha tocado no debe pisar lo que
+ * se ha escuchado después en otro dispositivo.
+ */
 async function save(keepalive = false) {
-  const body = current(usePlayer.getState());
+  const s = usePlayer.getState();
+  if (!s.isPlaying && !dirty) return;
+  const body = current(s);
   if (!body) return;
+  dirty = false;
   try {
     await fetch('/api/v1/me/playback', { method: 'PUT', credentials: 'include', keepalive, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
   } catch {
     // Sin conexión: ya se guardará la próxima vez.
+    dirty = true;
   }
 }
 
@@ -32,7 +42,7 @@ async function load() {
     return;
   }
   const s = usePlayer.getState();
-  if (!playback || s.isPlaying || !isDifferent(s.queue, s.positionMs, playback)) return;
+  if (!playback || s.isPlaying || dirty || !isDifferent(s.queue, s.positionMs, playback)) return;
   restoring = true;
   try {
     s.restore(playback);
@@ -50,7 +60,10 @@ export function useResume() {
   useEffect(() => {
     if (!user) return;
     // Otra cuenta en el mismo navegador: no se queda con la cola de la anterior.
-    if (lastUserId && lastUserId !== user.id) usePlayer.getState().clear();
+    if (lastUserId && lastUserId !== user.id) {
+      usePlayer.getState().clear();
+      dirty = false;
+    }
     lastUserId = user.id;
     void load();
 
@@ -61,19 +74,29 @@ export function useResume() {
     };
     const unsubscribe = usePlayer.subscribe((s, prev) => {
       if (restoring) return;
-      if (s.current?.id !== prev.current?.id || s.isPlaying !== prev.isPlaying || s.queue?.shuffle !== prev.queue?.shuffle || s.queue?.repeat !== prev.queue?.repeat) soon();
+      const changed = s.current?.id !== prev.current?.id || s.isPlaying !== prev.isPlaying || s.queue?.shuffle !== prev.queue?.shuffle || s.queue?.repeat !== prev.queue?.repeat;
+      // En pausa, mover la barra también cuenta (sonando, la posición cambia sola y ya se guarda cada 15 s).
+      const seeked = !s.isPlaying && Math.abs(s.positionMs - prev.positionMs) > 1500;
+      if (changed || seeked) {
+        dirty = true;
+        soon();
+      }
     });
     const tick = setInterval(() => usePlayer.getState().isPlaying && void save(), EVERY_MS);
     const onVisible = () => (document.visibilityState === 'visible' ? void load() : void save(true));
     const onHide = () => void save(true);
+    // Volver a la ventana sin que la pestaña llegara a ocultarse (otra ventana encima) también mira si hay algo nuevo.
+    const onFocus = () => void load();
     document.addEventListener('visibilitychange', onVisible);
     window.addEventListener('pagehide', onHide);
+    window.addEventListener('focus', onFocus);
     return () => {
       unsubscribe();
       clearTimeout(pending);
       clearInterval(tick);
       document.removeEventListener('visibilitychange', onVisible);
       window.removeEventListener('pagehide', onHide);
+      window.removeEventListener('focus', onFocus);
     };
   }, [user]);
 }

@@ -113,3 +113,30 @@ test('seguir por donde iba en otro dispositivo, en pausa y en la misma canción'
   await expect.poll(() => other.evaluate(() => document.querySelector('audio')?.paused)).toBe(false);
   await ctx.close();
 });
+
+test('y al revés: lo que suena en el otro dispositivo gana al recargar este, aunque este estuviera en pausa', async ({ page, browser }) => {
+  const putPlayback = (p: Page) => p.waitForResponse((r) => r.url().endsWith('/api/v1/me/playback') && r.request().method() === 'PUT');
+  // Este dispositivo: suena una y se pausa.
+  await openAlbum(page, 'Hybrid Theory');
+  let saved = putPlayback(page);
+  await songs(page).getByRole('button', { name: /^One Step Closer/ }).click();
+  await saved;
+  saved = putPlayback(page);
+  await player(page).getByRole('button', { name: 'Pausar' }).click();
+  await saved;
+
+  // El otro: recupera, cambia de canción y suena.
+  const ctx = await browser.newContext();
+  const other = await ctx.newPage();
+  await login(other, ADMIN.email, ADMIN.password);
+  await expect(player(other)).toContainText('One Step Closer');
+  await openAlbum(other, 'Hybrid Theory');
+  saved = putPlayback(other);
+  await songs(other).getByRole('button', { name: /^Papercut/ }).click();
+  await saved;
+  await ctx.close();
+
+  // De vuelta aquí: al recargar debe aparecer Papercut, no lo viejo de este dispositivo.
+  await page.reload();
+  await expect(player(page)).toContainText('Papercut');
+});
