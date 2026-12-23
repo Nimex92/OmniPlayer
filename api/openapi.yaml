@@ -241,3 +241,91 @@ paths:
       responses:
         '204': { description: OK }
         '404': { $ref: '#/components/responses/NotFound' }
+  /admin/users:
+    get:
+      summary: Usuarios e invitaciones pendientes (solo administradores)
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  users:
+                    type: array
+                    items:
+                      allOf:
+                        - $ref: '#/components/schemas/User'
+                        - type: object
+                          properties: { disabled: { type: boolean }, createdAt: { type: integer }, lastLoginAt: { type: [integer, 'null'] } }
+                  invites:
+                    type: array
+                    items:
+                      type: object
+                      properties: { id: { type: string }, email: { type: string }, role: { type: string }, createdAt: { type: integer }, expiresAt: { type: integer } }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /admin/invites:
+    post:
+      summary: Invitar a alguien (sustituye su invitación anterior)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [email], properties: { email: { type: string }, role: { type: string, enum: [admin, user], default: user } } }
+      responses:
+        '200': { description: Enlace de invitación (caduca en 7 días), content: { application/json: { schema: { type: object, properties: { url: { type: string } } } } } }
+        '409': { description: Ya hay una cuenta con ese correo }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /admin/invites/{id}:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    delete:
+      summary: Anular una invitación
+      responses: { '204': { description: OK }, '403': { $ref: '#/components/responses/Forbidden' } }
+  /admin/users/{id}:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    patch:
+      summary: Cambiar el rol o desactivar/reactivar (desactivar cierra sus sesiones)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, properties: { role: { type: string, enum: [admin, user] }, disabled: { type: boolean } } }
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { type: object, properties: { user: { $ref: '#/components/schemas/User' } } } } } }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: Tiene que quedar al menos un administrador }
+    delete:
+      summary: Borrar la cuenta (sus escuchas se conservan sin usuario)
+      responses:
+        '204': { description: OK }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: Tiene que quedar al menos un administrador }
+  /admin/library:
+    get:
+      summary: Estado de la biblioteca
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  tracks: { type: integer }
+                  artists: { type: integer }
+                  albums: { type: integer }
+                  bytes: { type: integer }
+                  scanning: { type: boolean }
+                  lastScan:
+                    type: [object, 'null']
+                    properties: { added: { type: integer }, updated: { type: integer }, removed: { type: integer }, problems: { type: integer }, durationMs: { type: integer }, at: { type: integer } }
+  /admin/library/scan:
+    post:
+      summary: Volver a escanear (en segundo plano; si ya hay un escaneo en marcha, es el mismo)
+      responses: { '202': { description: Empezado } }
+  /admin/library/problems:
+    get:
+      summary: Archivos con problemas (sin etiquetas, no se puede leer, duplicado)
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { type: object, properties: { items: { type: array, items: { type: object, properties: { path: { type: string }, problem: { type: string } } } } } } } } }

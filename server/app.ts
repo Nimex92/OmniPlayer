@@ -3,7 +3,8 @@ import type { DatabaseSync } from 'node:sqlite';
 import type { Config } from './config.ts';
 import { errorHandler, HttpError } from './http.ts';
 import { makeAuth, type AppEnv } from './auth.ts';
-import type { ScanResult } from './scanner/scan.ts';
+import { scanLibrary, type ScanResult } from './scanner/scan.ts';
+import { adminRoutes } from './admin/routes.ts';
 import { libraryRoutes } from './library/routes.ts';
 import { streamRoutes } from './stream/routes.ts';
 import { playRoutes } from './plays/routes.ts';
@@ -28,6 +29,7 @@ export function createApp(deps: AppDeps): Hono<AppEnv> {
   api.route('/', libraryRoutes(deps.db, deps.config, auth));
   api.route('/', streamRoutes(deps.db, deps.config, auth, deps.homePublicIp ?? homePublicIpResolver(deps.config.homePublicIp)));
   api.route('/', playRoutes(deps.db, auth));
+  api.route('/', adminRoutes(deps.db, deps.config, auth, now, deps.scan ?? (() => scanLibrary(deps.db, deps.config))));
 
   const app = new Hono<AppEnv>();
   app.onError(errorHandler);
