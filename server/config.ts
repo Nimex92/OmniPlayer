@@ -1,0 +1,48 @@
+import { mkdirSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+
+export interface Config {
+  port: number;
+  /** Carpeta de la música (en el contenedor, /music). Solo se escribe en ella al subir archivos nuevos. */
+  musicDir: string;
+  /** Carpeta de datos propios: base de datos, cachés, subidas a medias y copias. */
+  dataDir: string;
+  dbPath: string;
+  transcodeDir: string;
+  coverDir: string;
+  uploadDir: string;
+  backupDir: string;
+  publicUrl: string;
+  adminEmail?: string;
+  adminPassword?: string;
+  /** Redes de casa (CIDR IPv4): desde ellas «Automática» sirve el original. */
+  homeNetworks: string[];
+  /** IP pública de casa; si falta, se averigua sola (ver stream/quality.ts). */
+  homePublicIp?: string;
+}
+
+/** Lee la configuración del entorno y crea el árbol de carpetas de DATA_DIR si falta. */
+export function loadConfig(env: NodeJS.ProcessEnv): Config {
+  const dataDir = resolve(env.DATA_DIR ?? '/data');
+  const sub = (p: string) => {
+    const dir = join(dataDir, p);
+    mkdirSync(dir, { recursive: true });
+    return dir;
+  };
+  const config: Config = {
+    port: Number(env.PORT ?? 3000),
+    musicDir: resolve(env.MUSIC_DIR ?? '/music'),
+    dataDir,
+    dbPath: join(sub('db'), 'omniplayer.db'),
+    transcodeDir: sub('cache/transcodes'),
+    coverDir: sub('cache/covers'),
+    uploadDir: sub('uploads'),
+    backupDir: sub('backups'),
+    publicUrl: (env.PUBLIC_URL ?? 'http://localhost:5173').replace(/\/+$/, ''),
+    homeNetworks: (env.HOME_NETWORKS ?? '192.168.1.0/24').split(',').map((s) => s.trim()).filter(Boolean),
+  };
+  if (env.ADMIN_EMAIL?.trim()) config.adminEmail = env.ADMIN_EMAIL.trim().toLowerCase();
+  if (env.ADMIN_PASSWORD) config.adminPassword = env.ADMIN_PASSWORD;
+  if (env.HOME_PUBLIC_IP?.trim()) config.homePublicIp = env.HOME_PUBLIC_IP.trim();
+  return config;
+}
