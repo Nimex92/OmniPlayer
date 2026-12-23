@@ -59,3 +59,20 @@ test('con ahorro de datos se pide la versión ligera', async ({ page }) => {
   await req;
   expect(await page.evaluate(() => localStorage.getItem('op.quality'))).toBe('light');
 });
+
+test('mientras suena una canción se prepara la siguiente', async ({ page }) => {
+  await page.evaluate(() => localStorage.setItem('op.quality', 'light'));
+  await page.reload();
+  await page.getByRole('link', { name: /Hybrid Theory/ }).click();
+  const rows = page.getByRole('list', { name: 'Canciones' }).getByRole('button');
+  const nextId = await page.evaluate(async () => {
+    const res = await fetch('/api/v1/albums?limit=50', { credentials: 'include' });
+    const { items } = (await res.json()) as { items: { id: string; title: string }[] };
+    const album = items.find((a) => a.title === 'Hybrid Theory')!;
+    const { tracks } = (await (await fetch(`/api/v1/albums/${album.id}`, { credentials: 'include' })).json()) as { tracks: { id: string }[] };
+    return tracks[1]!.id;
+  });
+  const prefetch = page.waitForRequest((r) => r.url().includes(`/tracks/${nextId}/stream?quality=light`) && r.headers()['range'] === 'bytes=0-1');
+  await rows.first().click();
+  await prefetch;
+});

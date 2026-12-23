@@ -1,6 +1,7 @@
 import type { Track } from '../api/types.ts';
 import { api, coverUrl } from '../api/client.ts';
 import { usePlayer, type Quality } from './store.ts';
+import { currentTrack, next as nextInQueue } from './queue.ts';
 
 /**
  * Motor de audio: un único <audio> para toda la vida de la página (así sigue sonando con el móvil bloqueado)
@@ -35,6 +36,7 @@ function audio(): HTMLAudioElement {
   el.addEventListener('playing', () => {
     state().patch({ isPlaying: true });
     startPlay();
+    prefetchNext();
   });
   el.addEventListener('pause', () => state().patch({ isPlaying: false }));
   el.addEventListener('loadedmetadata', () => {
@@ -89,6 +91,24 @@ async function onError() {
   }
   state().patch({ notice: 'No se ha podido reproducir esta canción.' });
   state().next();
+}
+
+let prefetched = '';
+
+/**
+ * Pide los dos primeros bytes de la siguiente canción: si hace falta la versión ligera, el servidor la prepara
+ * ya, y al pasar de canción no hay que esperar a la conversión.
+ */
+function prefetchNext() {
+  const { queue, quality } = state();
+  if (!queue) return;
+  const n = nextInQueue(queue);
+  const t = n ? currentTrack(n) : null;
+  if (!t || t.id === track?.id) return;
+  const url = streamUrl(t.id, quality);
+  if (url === prefetched) return;
+  prefetched = url;
+  void fetch(url, { credentials: 'include', headers: { range: 'bytes=0-1' } }).then((r) => r.body?.cancel()).catch(() => {});
 }
 
 function startPlay() {

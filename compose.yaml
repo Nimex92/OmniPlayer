@@ -1,0 +1,44 @@
+# Variables (en un archivo .env junto a este, que no se sube al repositorio; ver .env.example).
+name: omniplayer
+
+services:
+  web:
+    build: { context: ., target: web }
+    image: omniplayer-web:latest
+    container_name: omniplayer
+    restart: unless-stopped
+    depends_on: [api]
+    # Solo en este equipo: desde fuera se entra por el túnel de Cloudflare.
+    ports:
+      - "127.0.0.1:8091:80"
+    # homelab: la red de Traefik (https://musica.home.arpa) y de cloudflared (http://omniplayer:80).
+    networks: [default, homelab]
+    labels:
+      traefik.enable: "true"
+      traefik.docker.network: homelab
+      traefik.http.routers.omniplayer.entrypoints: websecure
+      traefik.http.routers.omniplayer.rule: Host(`musica.home.arpa`)
+      traefik.http.routers.omniplayer.tls: "true"
+      traefik.http.services.omniplayer.loadbalancer.server.port: "80"
+
+  api:
+    build: { context: ., target: api }
+    image: omniplayer-api:latest
+    container_name: omniplayer-api
+    restart: unless-stopped
+    user: "1000:1000"
+    environment:
+      PUBLIC_URL: ${PUBLIC_URL:-https://musica.example.com}
+      ADMIN_EMAIL: ${ADMIN_EMAIL:-}
+      HOME_NETWORKS: ${HOME_NETWORKS:-192.168.1.0/24}
+      HOME_PUBLIC_IP: ${HOME_PUBLIC_IP:-}
+    volumes:
+      # La música: con escritura solo para las subidas del panel (lo que ya existe nunca se toca).
+      - ${MUSIC_DIR:-./music}:/music
+      # Base de datos, cachés y subidas a medias. En el servidor: /srv/media/omniplayer.
+      - ${DATA_DIR:-./data}:/data
+    networks: [default, homelab]
+
+networks:
+  homelab:
+    external: true
