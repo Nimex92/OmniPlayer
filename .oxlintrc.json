@@ -1,1 +1,5 @@
-{ "categories": { "correctness": "error", "suspicious": "warn" }, "ignorePatterns": ["dist", "node_modules"] }
+{
+  "categories": { "correctness": "error", "suspicious": "warn" },
+  "rules": { "unicorn/consistent-function-scoping": "off" },
+  "ignorePatterns": ["dist", "node_modules"]
+}

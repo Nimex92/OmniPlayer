@@ -4,6 +4,7 @@ import type { Config } from './config.ts';
 import { errorHandler, HttpError } from './http.ts';
 import { makeAuth, type AppEnv } from './auth.ts';
 import type { ScanResult } from './scanner/scan.ts';
+import { libraryRoutes } from './library/routes.ts';
 
 export interface AppDeps {
   db: DatabaseSync;
@@ -19,6 +20,7 @@ export function createApp(deps: AppDeps): Hono<AppEnv> {
   const api = new Hono<AppEnv>();
   api.get('/health', (c) => c.json({ ok: true }));
   api.route('/', auth.routes);
+  api.route('/', libraryRoutes(deps.db, deps.config, auth));
 
   const app = new Hono<AppEnv>();
   app.onError(errorHandler);

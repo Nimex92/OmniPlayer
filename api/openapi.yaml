@@ -34,6 +34,47 @@ components:
       properties:
         token: { type: string, description: Token de sesión (para Bearer). La web usa la cookie. }
         user: { $ref: '#/components/schemas/User' }
+    Artist:
+      type: object
+      required: [id, name, albumCount, trackCount, coverTrackId]
+      properties:
+        id: { type: string, description: Opaco (base64url de la clave del artista). }
+        name: { type: string }
+        albumCount: { type: integer }
+        trackCount: { type: integer }
+        coverTrackId: { type: [string, 'null'], description: Pista cuya carátula representa al artista. }
+    Album:
+      type: object
+      required: [id, title, artist, artistId, year, trackCount, durationMs, coverTrackId]
+      properties:
+        id: { type: string, description: Opaco (base64url de la clave del álbum). }
+        title: { type: string, description: «Sin álbum» para las pistas sin etiqueta de álbum. }
+        artist: { type: string }
+        artistId: { type: string }
+        year: { type: [integer, 'null'] }
+        trackCount: { type: integer }
+        durationMs: { type: integer }
+        coverTrackId: { type: [string, 'null'] }
+    Track:
+      type: object
+      required: [id, title, artist, album, albumId, artistId, trackNo, discNo, durationMs, codec, bitrate, hasCover]
+      properties:
+        id: { type: string, description: MD5 del flujo de audio; estable aunque el archivo se mueva o se reetiquete. }
+        title: { type: string }
+        artist: { type: string }
+        album: { type: string }
+        albumId: { type: string }
+        artistId: { type: string }
+        trackNo: { type: [integer, 'null'] }
+        discNo: { type: [integer, 'null'] }
+        durationMs: { type: [integer, 'null'] }
+        codec: { type: [string, 'null'] }
+        bitrate: { type: [integer, 'null'], description: kbps }
+        hasCover: { type: boolean }
+  parameters:
+    Limit: { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 500, default: 50 } }
+    Offset: { name: offset, in: query, schema: { type: integer, minimum: 0, default: 0 } }
+    Id: { name: id, in: path, required: true, schema: { type: string } }
   responses:
     Unauthorized:
       description: Sin sesión válida.
@@ -100,3 +141,49 @@ paths:
         '200': { description: Cuenta creada y sesión iniciada, content: { application/json: { schema: { $ref: '#/components/schemas/Session' } } } }
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { description: Ya existe una cuenta con ese correo }
+  /artists:
+    get:
+      summary: Todos los artistas (orden alfabético)
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { type: object, properties: { items: { type: array, items: { $ref: '#/components/schemas/Artist' } } } } } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /artists/{id}:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    get:
+      summary: Ficha de artista con sus álbumes
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { type: object, properties: { artist: { $ref: '#/components/schemas/Artist' }, albums: { type: array, items: { $ref: '#/components/schemas/Album' } } } } } } }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /albums:
+    get:
+      summary: Álbumes (orden alfabético), paginados
+      parameters: [{ $ref: '#/components/parameters/Limit' }, { $ref: '#/components/parameters/Offset' }]
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { type: object, properties: { items: { type: array, items: { $ref: '#/components/schemas/Album' } }, total: { type: integer } } } } } }
+  /albums/{id}:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    get:
+      summary: Álbum con sus pistas en orden (disco, pista)
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { type: object, properties: { album: { $ref: '#/components/schemas/Album' }, tracks: { type: array, items: { $ref: '#/components/schemas/Track' } } } } } } }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /tracks:
+    get:
+      summary: Todas las pistas disponibles, paginadas
+      parameters: [{ $ref: '#/components/parameters/Limit' }, { $ref: '#/components/parameters/Offset' }]
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { type: object, properties: { items: { type: array, items: { $ref: '#/components/schemas/Track' } }, total: { type: integer } } } } } }
+  /search:
+    get:
+      summary: Buscar artistas, álbumes y pistas (prefijo por palabra, sin acentos; 20 de cada como máximo)
+      parameters: [{ name: q, in: query, required: true, schema: { type: string } }]
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { type: object, properties: { artists: { type: array, items: { $ref: '#/components/schemas/Artist' } }, albums: { type: array, items: { $ref: '#/components/schemas/Album' } }, tracks: { type: array, items: { $ref: '#/components/schemas/Track' } } } } } } }
+  /tracks/{id}/cover:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    get:
+      summary: Carátula de la pista en JPEG cuadrado
+      parameters: [{ name: size, in: query, schema: { type: integer, enum: [200, 600], default: 200 } }]
+      responses:
+        '200': { description: JPEG, content: { image/jpeg: {} } }
+        '404': { $ref: '#/components/responses/NotFound' }
