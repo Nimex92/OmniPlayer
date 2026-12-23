@@ -53,3 +53,39 @@ export interface SearchResult {
 }
 
 export const NO_ALBUM = 'Sin álbum';
+
+/** Lista propia de un usuario (fase 2). `coverTrackIds`: hasta 4 carátulas para el mosaico. */
+export interface Playlist {
+  id: string;
+  name: string;
+  trackCount: number;
+  durationMs: number;
+  coverTrackIds: string[];
+  createdAt: number;
+  updatedAt: number;
+}
+
+/** Una canción dentro de una lista; la misma canción puede estar varias veces, cada una con su `id`. */
+export interface PlaylistEntry {
+  id: number;
+  track: Track;
+  addedAt: number;
+}
+
+export interface PlaylistDetail extends Playlist {
+  entries: PlaylistEntry[];
+}
+
+export type Repeat = 'off' | 'all' | 'one';
+
+/** Lo que sonaba, para «seguir por donde iba»: `order` son índices de `tracks` e `index` la posición en `order`. */
+export interface Playback {
+  tracks: Track[];
+  order: number[];
+  index: number;
+  positionMs: number;
+  shuffle: boolean;
+  repeat: Repeat;
+  device: string | null;
+  updatedAt: number;
+}

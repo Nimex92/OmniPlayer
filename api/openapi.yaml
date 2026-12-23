@@ -71,6 +71,46 @@ components:
         codec: { type: [string, 'null'] }
         bitrate: { type: [integer, 'null'], description: kbps }
         hasCover: { type: boolean }
+    Playlist:
+      type: object
+      required: [id, name, trackCount, durationMs, coverTrackIds, createdAt, updatedAt]
+      properties:
+        id: { type: string }
+        name: { type: string, maxLength: 100 }
+        trackCount: { type: integer, description: Solo cuenta las canciones disponibles. }
+        durationMs: { type: integer }
+        coverTrackIds: { type: array, maxItems: 4, items: { type: string }, description: Carátulas para el mosaico (las primeras distintas). }
+        createdAt: { type: integer }
+        updatedAt: { type: integer }
+    PlaylistDetail:
+      allOf:
+        - { $ref: '#/components/schemas/Playlist' }
+        - type: object
+          required: [entries]
+          properties:
+            entries:
+              type: array
+              items:
+                type: object
+                required: [id, track, addedAt]
+                properties:
+                  id: { type: integer, description: Id de la entrada; una canción puede estar varias veces en la lista. }
+                  track: { $ref: '#/components/schemas/Track' }
+                  addedAt: { type: integer }
+    PlaybackState:
+      type: object
+      description: Lo que sonaba. `order` son índices de `trackIds`/`tracks` e `index` la posición en `order`.
+      required: [order, index, positionMs, shuffle, repeat]
+      properties:
+        trackIds: { type: array, minItems: 1, maxItems: 1000, items: { type: string }, description: Solo al guardar. }
+        tracks: { type: array, items: { $ref: '#/components/schemas/Track' }, description: Solo al leer; sin las que ya no están disponibles. }
+        order: { type: array, items: { type: integer } }
+        index: { type: integer }
+        positionMs: { type: integer }
+        shuffle: { type: boolean }
+        repeat: { type: string, enum: ['off', all, one] }
+        device: { type: [string, 'null'], maxLength: 80 }
+        updatedAt: { type: integer, description: Solo al leer. }
   parameters:
     Limit: { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 500, default: 50 } }
     Offset: { name: offset, in: query, schema: { type: integer, minimum: 0, default: 0 } }
@@ -177,6 +217,95 @@ paths:
       responses:
         '200': { description: OK, content: { application/json: { schema: { type: object, properties: { albums: { type: array, items: { $ref: '#/components/schemas/Album' } } } } } } }
         '401': { $ref: '#/components/responses/Unauthorized' }
+  /me/likes:
+    get:
+      summary: Ids de las canciones que le gustan al usuario de la sesión (para pintar corazones)
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { type: object, properties: { trackIds: { type: array, items: { type: string } } } } } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /me/likes/tracks:
+    get:
+      summary: «Tus me gusta», el último primero (solo las disponibles; las demás se conservan)
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { type: object, properties: { tracks: { type: array, items: { $ref: '#/components/schemas/Track' } } } } } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /me/likes/{trackId}:
+    parameters: [{ name: trackId, in: path, required: true, schema: { type: string } }]
+    put:
+      summary: Marcar «me gusta» (repetirlo no hace nada)
+      responses:
+        '204': { description: Hecho }
+        '404': { $ref: '#/components/responses/NotFound' }
+    delete:
+      summary: Quitar «me gusta»
+      responses: { '204': { description: Hecho } }
+  /me/playlists:
+    get:
+      summary: Listas del usuario de la sesión, la última tocada primero
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { type: object, properties: { items: { type: array, items: { $ref: '#/components/schemas/Playlist' } } } } } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+    post:
+      summary: Crear una lista vacía
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [name], properties: { name: { type: string, maxLength: 100 } } } } } }
+      responses:
+        '201': { description: Creada, content: { application/json: { schema: { type: object, properties: { playlist: { $ref: '#/components/schemas/Playlist' } } } } } }
+        '400': { description: Nombre vacío o demasiado largo. }
+  /me/playlists/{id}:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    get:
+      summary: Una lista con sus canciones en orden (las de otra persona responden 404)
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { type: object, properties: { playlist: { $ref: '#/components/schemas/PlaylistDetail' } } } } } }
+        '404': { $ref: '#/components/responses/NotFound' }
+    patch:
+      summary: Renombrar
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [name], properties: { name: { type: string, maxLength: 100 } } } } } }
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { type: object, properties: { playlist: { $ref: '#/components/schemas/Playlist' } } } } } }
+        '404': { $ref: '#/components/responses/NotFound' }
+    delete:
+      summary: Borrar la lista
+      responses:
+        '204': { description: Borrada }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /me/playlists/{id}/tracks:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    post:
+      summary: Añadir canciones al final (pueden repetirse)
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [trackIds], properties: { trackIds: { type: array, minItems: 1, maxItems: 500, items: { type: string } } } } } } }
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { type: object, properties: { playlist: { $ref: '#/components/schemas/PlaylistDetail' } } } } } }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /me/playlists/{id}/entries/{entryId}:
+    parameters: [{ $ref: '#/components/parameters/Id' }, { name: entryId, in: path, required: true, schema: { type: integer } }]
+    delete:
+      summary: Quitar una entrada de la lista
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { type: object, properties: { playlist: { $ref: '#/components/schemas/PlaylistDetail' } } } } } }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /me/playlists/{id}/order:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    put:
+      summary: Nuevo orden de la lista
+      description: Todas las entradas que se ven, cada una una vez. Las de canciones no disponibles conservan su sitio al final.
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [entryIds], properties: { entryIds: { type: array, items: { type: integer } } } } } } }
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { type: object, properties: { playlist: { $ref: '#/components/schemas/PlaylistDetail' } } } } } }
+        '400': { description: Faltan o sobran entradas. }
+  /me/playback:
+    get:
+      summary: Lo que sonaba, para seguir por donde iba en cualquier dispositivo (null si no hay nada)
+      description: Si alguna canción ya no está disponible se quita de la cola; si era la que sonaba, se pasa a la siguiente desde el principio.
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { type: object, properties: { playback: { oneOf: [{ $ref: '#/components/schemas/PlaybackState' }, { type: 'null' }] } } } } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+    put:
+      summary: Guardar lo que suena (gana el último que guarda)
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/PlaybackState' } } } }
+      responses:
+        '204': { description: Guardado }
+        '400': { description: Estado incoherente (orden, índice, repetición o más de 1000 canciones). }
   /albums/{id}:
     parameters: [{ $ref: '#/components/parameters/Id' }]
     get:

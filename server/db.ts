@@ -96,6 +96,41 @@ const MIGRATIONS = [
    -- Índice de búsqueda; rowid = tracks.rowid. Sin contenido propio: lo mantiene el escáner.
    CREATE VIRTUAL TABLE tracks_fts USING fts5(title, artist, album, content='', contentless_delete=1, tokenize='unicode61 remove_diacritics 2');
    CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);`,
+  // Fase 2: me gusta, listas propias y «seguir por donde iba». Todo se borra con el usuario.
+  `CREATE TABLE likes (
+     user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+     track_id TEXT NOT NULL,
+     liked_at INTEGER NOT NULL,
+     PRIMARY KEY (user_id, track_id)
+   );
+   CREATE INDEX likes_recent ON likes(user_id, liked_at);
+   CREATE TABLE playlists (
+     id TEXT PRIMARY KEY,
+     user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+     name TEXT NOT NULL,
+     created_at INTEGER NOT NULL,
+     updated_at INTEGER NOT NULL
+   );
+   CREATE INDEX playlists_user ON playlists(user_id);
+   CREATE TABLE playlist_entries (
+     id INTEGER PRIMARY KEY,
+     playlist_id TEXT NOT NULL REFERENCES playlists(id) ON DELETE CASCADE,
+     track_id TEXT NOT NULL,
+     position INTEGER NOT NULL,
+     added_at INTEGER NOT NULL
+   );
+   CREATE INDEX playlist_entries_list ON playlist_entries(playlist_id, position);
+   CREATE TABLE playback (
+     user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+     track_ids TEXT NOT NULL,
+     play_order TEXT NOT NULL,
+     idx INTEGER NOT NULL,
+     position_ms INTEGER NOT NULL,
+     shuffle INTEGER NOT NULL,
+     repeat TEXT NOT NULL,
+     device TEXT,
+     updated_at INTEGER NOT NULL
+   );`,
 ];
 
 export function openDatabase(path: string): DatabaseSync {

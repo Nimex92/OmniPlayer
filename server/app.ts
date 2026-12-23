@@ -9,6 +9,7 @@ import { uploadRoutes } from './admin/uploads.ts';
 import { libraryRoutes } from './library/routes.ts';
 import { streamRoutes } from './stream/routes.ts';
 import { playRoutes } from './plays/routes.ts';
+import { meRoutes } from './me/routes.ts';
 import { homePublicIpResolver } from './stream/quality.ts';
 
 export interface AppDeps {
@@ -30,6 +31,7 @@ export function createApp(deps: AppDeps): Hono<AppEnv> {
   api.route('/', libraryRoutes(deps.db, deps.config, auth));
   api.route('/', streamRoutes(deps.db, deps.config, auth, deps.homePublicIp ?? homePublicIpResolver(deps.config.homePublicIp)));
   api.route('/', playRoutes(deps.db, auth));
+  api.route('/', meRoutes(deps.db, auth, now));
   api.route('/', uploadRoutes(deps.db, deps.config, auth, now));
   api.route('/', adminRoutes(deps.db, deps.config, auth, now, deps.scan ?? (() => scanLibrary(deps.db, deps.config))));
 

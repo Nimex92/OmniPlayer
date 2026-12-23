@@ -10,9 +10,9 @@ const tmp = () => mkdtempSync(join(tmpdir(), 'omniplayer-'));
 describe('base de datos', () => {
   it('migra una base vacía', () => {
     const db = openDatabase(':memory:');
-    expect((db.prepare('PRAGMA user_version').get() as { user_version: number }).user_version).toBe(1);
+    expect((db.prepare('PRAGMA user_version').get() as { user_version: number }).user_version).toBe(2);
     const names = (db.prepare("SELECT name FROM sqlite_master WHERE type IN ('table','view')").all() as { name: string }[]).map((r) => r.name);
-    for (const t of ['users', 'sessions', 'invites', 'tracks', 'track_overrides', 'files', 'tracks_view', 'plays', 'tracks_fts']) {
+    for (const t of ['users', 'sessions', 'invites', 'tracks', 'track_overrides', 'files', 'tracks_view', 'plays', 'tracks_fts', 'likes', 'playlists', 'playlist_entries', 'playback']) {
       expect(names).toContain(t);
     }
   });
