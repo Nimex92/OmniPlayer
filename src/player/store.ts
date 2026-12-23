@@ -30,9 +30,9 @@ export interface PlayerState {
   cycleRepeat: () => void;
   setExpanded: (v: boolean) => void;
   /** Uso interno del motor de audio. */
-  _set: (patch: Partial<PlayerState>) => void;
+  patch: (patch: Partial<PlayerState>) => void;
   /** Al acabar una canción: la siguiente, o parar al final de la cola. */
-  _ended: () => void;
+  onEnded: () => void;
 }
 
 export const usePlayer = create<PlayerState>((set, get) => {
@@ -89,8 +89,8 @@ export const usePlayer = create<PlayerState>((set, get) => {
       if (q) set({ queue: cycleRepeat(q) });
     },
     setExpanded: (expanded) => set({ expanded }),
-    _set: (patch) => set(patch),
-    _ended: () => {
+    patch: (patch) => set(patch),
+    onEnded: () => {
       const q = get().queue;
       const n = q ? nextInQueue(q) : null;
       if (n) go(n);

@@ -33,18 +33,18 @@ function audio(): HTMLAudioElement {
   document.body.append(el);
 
   el.addEventListener('playing', () => {
-    state()._set({ isPlaying: true });
+    state().patch({ isPlaying: true });
     startPlay();
   });
-  el.addEventListener('pause', () => state()._set({ isPlaying: false }));
+  el.addEventListener('pause', () => state().patch({ isPlaying: false }));
   el.addEventListener('loadedmetadata', () => {
-    if (Number.isFinite(el!.duration)) state()._set({ durationMs: el!.duration * 1000 });
+    if (Number.isFinite(el!.duration)) state().patch({ durationMs: el!.duration * 1000 });
   });
   el.addEventListener('timeupdate', onTime);
   // En iOS solo se puede seguir sin gesto del usuario si la siguiente se asigna aquí mismo.
   el.addEventListener('ended', () => {
     finishPlay(true);
-    state()._ended();
+    state().onEnded();
   });
   el.addEventListener('error', onError);
   window.addEventListener('pagehide', () => finishPlay(false));
@@ -60,7 +60,7 @@ function onTime() {
     if (d > 0 && d < 2) play.ms += d * 1000;
     play.last = now;
   }
-  state()._set({ positionMs: now * 1000 });
+  state().patch({ positionMs: now * 1000 });
   if ('mediaSession' in navigator && Date.now() - lastPositionUpdate > 1000 && Number.isFinite(a.duration)) {
     lastPositionUpdate = Date.now();
     try {
@@ -87,7 +87,7 @@ async function onError() {
   } catch {
     return;
   }
-  state()._set({ notice: 'No se ha podido reproducir esta canción.' });
+  state().patch({ notice: 'No se ha podido reproducir esta canción.' });
   state().next();
 }
 
@@ -157,7 +157,7 @@ export const engine = {
     retried = false;
     a.src = streamUrl(t.id, quality);
     updateMetadata(t);
-    if (autoplay) void a.play().catch(() => state()._set({ isPlaying: false }));
+    if (autoplay) void a.play().catch(() => state().patch({ isPlaying: false }));
   },
   play() {
     void audio().play().catch(() => {});
@@ -176,7 +176,7 @@ export const engine = {
     const a = audio();
     a.currentTime = Math.max(0, ms / 1000);
     if (play) play.last = a.currentTime;
-    state()._set({ positionMs: ms });
+    state().patch({ positionMs: ms });
   },
   positionMs: () => (el ? el.currentTime * 1000 : 0),
   finishPlay,

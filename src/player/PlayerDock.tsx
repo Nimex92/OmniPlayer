@@ -13,7 +13,7 @@ export function PlayerDock() {
   const expanded = usePlayer((s) => s.expanded);
   const setExpanded = usePlayer((s) => s.setExpanded);
   const notice = usePlayer((s) => s.notice);
-  const setNotice = usePlayer((s) => s._set);
+  const setNotice = usePlayer((s) => s.patch);
 
   useEffect(() => {
     if (!notice) return;
