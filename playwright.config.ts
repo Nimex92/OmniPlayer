@@ -17,7 +17,8 @@ export default defineConfig({
       timeout: 60_000,
     },
     {
-      command: `pnpm exec vite --port ${WEB_PORT} --strictPort`,
+      // Compilada, como en producción (y sin las recargas de Vite al optimizar dependencias).
+      command: `pnpm exec vite build --logLevel warn && pnpm exec vite preview --port ${WEB_PORT} --strictPort`,
       url: `http://localhost:${WEB_PORT}`,
       reuseExistingServer: false,
       timeout: 60_000,

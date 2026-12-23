@@ -63,6 +63,7 @@ describe('escáner', () => {
     expect(rows[0]!.id).toMatch(/^[0-9a-f]{32}$/);
     const numb = rows[1]!;
     expect(numb.has_cover).toBe(1);
+    expect(Math.abs((numb.duration_ms as number) - 2000)).toBeLessThan(150); // la carátula no recorta el audio
     expect(existsSync(join(config.coverDir, `${numb.id}-200.jpg`))).toBe(true);
     expect(existsSync(join(config.coverDir, `${numb.id}-600.jpg`))).toBe(true);
   });

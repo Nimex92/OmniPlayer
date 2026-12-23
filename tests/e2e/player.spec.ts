@@ -1,0 +1,61 @@
+import { expect, test, type Page } from '@playwright/test';
+import { login } from './helpers.ts';
+
+const player = (page: Page) => page.getByRole('region', { name: 'Reproductor' });
+const audioState = (page: Page) =>
+  page.evaluate(() => {
+    const a = document.querySelector('audio');
+    return a ? { paused: a.paused, src: a.src, time: a.currentTime } : null;
+  });
+
+async function playPapercut(page: Page) {
+  await page.getByRole('link', { name: /Hybrid Theory/ }).click();
+  await page.getByRole('list', { name: 'Canciones' }).getByRole('button', { name: /Papercut/ }).click();
+  await expect(player(page)).toContainText('Papercut');
+}
+
+test.beforeEach(async ({ page }) => login(page));
+
+test('pulsar una canción la reproduce y la muestra en el reproductor', async ({ page }) => {
+  await playPapercut(page);
+  await expect.poll(async () => (await audioState(page))?.paused).toBe(false);
+  await expect.poll(() => page.evaluate(() => navigator.mediaSession.metadata?.title)).toBe('Papercut');
+  expect(await page.evaluate(() => navigator.mediaSession.metadata?.artist)).toBe('Linkin Park');
+});
+
+test('se registra la escucha', async ({ page }) => {
+  const posted = page.waitForRequest((r) => r.url().endsWith('/api/v1/plays') && r.method() === 'POST');
+  await playPapercut(page);
+  expect((await posted).postDataJSON()).toMatchObject({ client: 'web' });
+});
+
+test('siguiente cambia de canción', async ({ page }) => {
+  await playPapercut(page);
+  await player(page).getByRole('button', { name: 'Siguiente' }).click();
+  await expect(player(page)).toContainText('One Step Closer');
+});
+
+test('al acabar una canción empieza la siguiente', async ({ page }) => {
+  await playPapercut(page);
+  await expect(player(page)).toContainText('One Step Closer', { timeout: 8000 });
+  await expect.poll(async () => (await audioState(page))?.paused).toBe(false);
+});
+
+test('pausa y continúa', async ({ page }) => {
+  await playPapercut(page);
+  await player(page).getByRole('button', { name: 'Pausar' }).click();
+  await expect.poll(async () => (await audioState(page))?.paused).toBe(true);
+  await player(page).getByRole('button', { name: 'Reproducir' }).click();
+  await expect.poll(async () => (await audioState(page))?.paused).toBe(false);
+});
+
+test('con ahorro de datos se pide la versión ligera', async ({ page }) => {
+  await playPapercut(page);
+  await player(page).getByRole('button', { name: 'Abrir reproductor' }).click();
+  const sheet = page.getByRole('dialog', { name: 'Reproduciendo' });
+  await sheet.getByRole('radio', { name: 'Ahorro de datos' }).check();
+  const req = page.waitForRequest((r) => r.url().includes('/stream?quality=light'));
+  await sheet.getByRole('button', { name: 'Siguiente' }).click();
+  await req;
+  expect(await page.evaluate(() => localStorage.getItem('op.quality'))).toBe('light');
+});

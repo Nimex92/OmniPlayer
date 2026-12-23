@@ -58,3 +58,54 @@ h1, h2, h3 {
     transition-duration: 0.01ms !important;
   }
 }
+
+/* Barra de posición: pista fina con el degradado hasta donde va la canción. */
+.seek {
+  appearance: none;
+  height: 1.25rem;
+  background: transparent;
+  cursor: pointer;
+}
+.seek::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--color-violet), var(--color-orchid)) 0 / var(--pct, 0%) 100% no-repeat, var(--color-line);
+}
+.seek::-moz-range-track {
+  height: 4px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--color-violet), var(--color-orchid)) 0 / var(--pct, 0%) 100% no-repeat, var(--color-line);
+}
+.seek::-webkit-slider-thumb {
+  appearance: none;
+  width: 14px;
+  height: 14px;
+  margin-top: -5px;
+  border-radius: 999px;
+  background: var(--color-fog);
+}
+.seek::-moz-range-thumb {
+  width: 14px;
+  height: 14px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--color-fog);
+}
+
+/* Las ondas del logo: cada arco late con un pequeño desfase mientras suena. */
+.waves path {
+  opacity: 0.35;
+}
+.waves.is-playing path {
+  animation: wave 1.6s ease-in-out infinite;
+}
+.waves.is-playing path:nth-child(2) {
+  animation-delay: 0.2s;
+}
+.waves.is-playing path:nth-child(1) {
+  animation-delay: 0.4s;
+}
+@keyframes wave {
+  0%, 100% { opacity: 0.3; }
+  40% { opacity: 1; }
+}
