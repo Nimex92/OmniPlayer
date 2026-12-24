@@ -1,4 +1,7 @@
 import { mkdtempSync } from 'node:fs';
+import type { AddressInfo } from 'node:net';
+import type { Hono } from 'hono';
+import { serve } from '@hono/node-server';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { loadConfig, type Config } from '../../server/config.ts';
@@ -6,6 +9,8 @@ import { openDatabase, type Role } from '../../server/db.ts';
 import { createApp, type AppDeps } from '../../server/app.ts';
 import { hashPassword, newId } from '../../server/security.ts';
 import { makeDeezer } from '../../server/recs/deezer.ts';
+import type { AppEnv } from '../../server/auth.ts';
+import { makeWss } from '../../server/devices/socket.ts';
 
 export const PASSWORD = 'password-123';
 
@@ -54,4 +59,22 @@ export function makeTestApp(opts: TestAppOptions = {}) {
   };
 
   return { app, db, config, request, login, createUser };
+}
+
+/** La app escuchando de verdad (puerto libre en 127.0.0.1) y con WebSocket, como en `server/index.ts`. */
+export function listen(app: Hono<AppEnv>): Promise<{ url: string; close(): Promise<void> }> {
+  const wss = makeWss();
+  return new Promise((resolve) => {
+    const server = serve({ fetch: app.fetch, port: 0, hostname: '127.0.0.1', websocket: { server: wss } }, (info: AddressInfo) => {
+      resolve({
+        url: `ws://127.0.0.1:${info.port}`,
+        close: () =>
+          new Promise<void>((done) => {
+            for (const ws of wss.clients) ws.terminate();
+            server.close(() => done());
+            if ('closeAllConnections' in server) server.closeAllConnections();
+          }),
+      });
+    });
+  });
 }

@@ -18,6 +18,10 @@ import { makeYtdlp, type Ytdlp } from './downloads/ytdlp.ts';
 import { makeDownloader } from './downloads/queue.ts';
 import { profileRoutes } from './profile/routes.ts';
 import { downloadRoutes } from './downloads/routes.ts';
+import { makeHub, type Hub } from './devices/hub.ts';
+import { deviceRoutes } from './devices/routes.ts';
+import { loadPlayback, playbackFrom, tracksByIds } from './me/playback.ts';
+import { HELLO_TIMEOUT_MS, PING_EVERY_MS } from '../src/api/devices.ts';
 
 export interface AppDeps {
   db: DatabaseSync;
@@ -31,6 +35,8 @@ export interface AppDeps {
   deezer?: Deezer | null;
   /** yt-dlp (por defecto, el de YTDLP_BIN; null si está apagado). */
   ytdlp?: Ytdlp | null;
+  /** Canal de dispositivos (por defecto un hub nuevo, `HELLO_TIMEOUT_MS` y un barrido cada `PING_EVERY_MS`). */
+  devices?: { hub?: Hub; helloTimeoutMs?: number; sweepEveryMs?: number };
 }
 
 export function createApp(deps: AppDeps): Hono<AppEnv> {
@@ -40,6 +46,15 @@ export function createApp(deps: AppDeps): Hono<AppEnv> {
     deps.deezer !== undefined ? deps.deezer : deps.config.deezerApi ? makeDeezer(deps.db, { base: deps.config.deezerApi, dir: deps.config.deezerDir, now }) : null;
   const ytdlp = deps.ytdlp !== undefined ? deps.ytdlp : deps.config.ytdlpBin ? makeYtdlp({ bin: deps.config.ytdlpBin }) : null;
   const downloader = makeDownloader({ db: deps.db, config: deps.config, deezer, ytdlp, now });
+  const hub =
+    deps.devices?.hub ??
+    makeHub({
+      now,
+      tracks: (ids) => tracksByIds(deps.db, ids),
+      playback: (q) => playbackFrom(deps.db, q),
+      saved: (userId) => loadPlayback(deps.db, userId),
+      sessionValid: auth.sessionValid,
+    });
   const api = new Hono<AppEnv>();
   api.get('/health', (c) => c.json({ ok: true }));
   api.route('/', auth.routes);
@@ -52,6 +67,7 @@ export function createApp(deps: AppDeps): Hono<AppEnv> {
   api.route('/', discoverRoutes(deps.db, auth, now, deezer));
   api.route('/', downloadRoutes(deps.db, deps.config, auth, downloader));
   api.route('/', uploadRoutes(deps.db, deps.config, auth, now));
+  api.route('/', deviceRoutes(hub, auth, { helloTimeoutMs: deps.devices?.helloTimeoutMs ?? HELLO_TIMEOUT_MS, sweepEveryMs: deps.devices?.sweepEveryMs ?? PING_EVERY_MS }));
   api.route('/', adminRoutes(deps.db, deps.config, auth, now, deps.scan ?? (() => scanLibrary(deps.db, deps.config))));
 
   const app = new Hono<AppEnv>();

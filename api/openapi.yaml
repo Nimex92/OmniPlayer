@@ -442,6 +442,14 @@ paths:
       responses:
         '204': { description: Guardado }
         '400': { description: Estado incoherente (orden, índice, repetición o más de 1000 canciones). }
+  /devices/socket:
+    get:
+      summary: Canal de dispositivos y mando a distancia (WebSocket; cookie o Bearer)
+      description: 'Con cookie, si llega la cabecera `Origin` tiene que ser este mismo sitio. Lo primero, en 10 s, un `hello`; si no, se cierra con 4001. Cierres: 4002 (sin respuesta o sustituida), 4008 (demasiadas conexiones), 4401 (la sesión ya no vale), 4429 (demasiados mensajes), 1009 (mensaje de más de 256 KiB).'
+      responses:
+        '101': { description: 'Se abre el canal de dispositivos; mensajes en `src/api/devices.ts` y ejemplos en `api/devices-examples.json`' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { description: Origen no permitido. }
   /albums/{id}:
     parameters: [{ $ref: '#/components/parameters/Id' }]
     get:

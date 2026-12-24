@@ -9,6 +9,7 @@ import { makeDeezer } from './recs/deezer.ts';
 import { artistRowsOf } from './library/routes.ts';
 import { installYtdlp } from './downloads/install.ts';
 import { makeYtdlp } from './downloads/ytdlp.ts';
+import { makeWss } from './devices/socket.ts';
 
 /**
  * Servidor de OmniPlayer. Variables de entorno: ver server/config.ts y README.md.
@@ -58,4 +59,4 @@ if (ytdlp && config.ytdlpBin) {
 }
 
 const app = createApp({ db, config, scan, deezer, ytdlp });
-serve({ fetch: app.fetch, port: config.port }, (info) => console.log(`OmniPlayer API en el puerto ${info.port}`));
+serve({ fetch: app.fetch, port: config.port, websocket: { server: makeWss() } }, (info) => console.log(`OmniPlayer API en el puerto ${info.port}`));

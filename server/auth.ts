@@ -146,6 +146,8 @@ const requireAdmin: MiddlewareHandler<AppEnv> = async (c, next) => {
 export interface Auth {
   requireUser: MiddlewareHandler<AppEnv>;
   requireAdmin: MiddlewareHandler<AppEnv>;
+  /** La sesión sigue sin caducar y su usuario no está desactivado (el barrido de dispositivos lo comprueba). */
+  sessionValid(sessionHash: string): boolean;
   routes: Hono<AppEnv>;
 }
 
@@ -161,6 +163,7 @@ export function makeAuth(db: DatabaseSync, now: () => number): Auth {
     insertSession: db.prepare('INSERT INTO sessions (token_hash, user_id, created_at, last_seen_at, expires_at, user_agent) VALUES (?, ?, ?, ?, ?, ?)'),
     deleteSession: db.prepare('DELETE FROM sessions WHERE token_hash = ?'),
     invite: db.prepare('SELECT * FROM invites WHERE token_hash = ? AND expires_at > ?'),
+    sessionValid: db.prepare('SELECT 1 FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ? AND s.expires_at > ? AND u.disabled = 0'),
   };
 
   const startSession = (c: Context, user: UserRow) => {
@@ -248,5 +251,7 @@ export function makeAuth(db: DatabaseSync, now: () => number): Auth {
     return startSession(c, user);
   });
 
-  return { requireUser, requireAdmin, routes };
+  const sessionValid = (sessionHash: string) => q.sessionValid.get(sessionHash, now()) !== undefined;
+
+  return { requireUser, requireAdmin, sessionValid, routes };
 }
