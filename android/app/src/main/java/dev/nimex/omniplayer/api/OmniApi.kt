@@ -36,7 +36,7 @@ class OmniApi(
     private val http: OkHttpClient,
     private val token: () -> String?,
     private val io: CoroutineDispatcher = Dispatchers.IO,
-) {
+) : LibraryApi {
     constructor(
         baseUrl: HttpUrl,
         http: OkHttpClient,
@@ -74,40 +74,40 @@ class OmniApi(
     }
 
     suspend fun me(): User = get("auth/me", UserEnv.serializer()).user
-    suspend fun mix(): List<Track> = get("me/mix", TracksEnv.serializer()).tracks
-    suspend fun recentAlbums(): List<Album> = get("me/recent", AlbumsEnv.serializer()).albums
-    suspend fun recommendations(): Recommendations = get("me/recommendations", Recommendations.serializer())
-    suspend fun likedTracks(): List<Track> = get("me/likes/tracks", TracksEnv.serializer()).tracks
-    suspend fun likedIds(): Set<String> = get("me/likes", LikesEnv.serializer()).trackIds.toSet()
+    override suspend fun mix(): List<Track> = get("me/mix", TracksEnv.serializer()).tracks
+    override suspend fun recentAlbums(): List<Album> = get("me/recent", AlbumsEnv.serializer()).albums
+    override suspend fun recommendations(): Recommendations = get("me/recommendations", Recommendations.serializer())
+    override suspend fun likedTracks(): List<Track> = get("me/likes/tracks", TracksEnv.serializer()).tracks
+    override suspend fun likedIds(): Set<String> = get("me/likes", LikesEnv.serializer()).trackIds.toSet()
 
-    suspend fun like(trackId: String) {
+    override suspend fun like(trackId: String) {
         send(request("me/likes", trackId).put(ByteArray(0).toRequestBody(null)).build())
     }
 
-    suspend fun unlike(trackId: String) {
+    override suspend fun unlike(trackId: String) {
         send(request("me/likes", trackId).delete().build())
     }
 
-    suspend fun playlists(): List<Playlist> = get("me/playlists", PlaylistItemsEnv.serializer()).items
-    suspend fun playlist(id: String): PlaylistDetail = get("me/playlists/$id", PlaylistEnv.serializer()).playlist
+    override suspend fun playlists(): List<Playlist> = get("me/playlists", PlaylistItemsEnv.serializer()).items
+    override suspend fun playlist(id: String): PlaylistDetail = get("me/playlists/$id", PlaylistEnv.serializer()).playlist
 
-    suspend fun albums(offset: Int, limit: Int, sort: String): List<Album> = get(
+    override suspend fun albums(offset: Int, limit: Int, sort: String): List<Album> = get(
         "albums",
         AlbumItemsEnv.serializer(),
         query = mapOf("offset" to offset.toString(), "limit" to limit.toString(), "sort" to sort),
     ).items
 
-    suspend fun album(id: String): Pair<Album, List<Track>> =
+    override suspend fun album(id: String): Pair<Album, List<Track>> =
         get("albums/$id", AlbumEnv.serializer()).let { it.album to it.tracks }
 
-    suspend fun artists(): List<Artist> = get("artists", ArtistItemsEnv.serializer()).items
+    override suspend fun artists(): List<Artist> = get("artists", ArtistItemsEnv.serializer()).items
 
-    suspend fun artist(id: String): Pair<Artist, List<Album>> =
+    override suspend fun artist(id: String): Pair<Artist, List<Album>> =
         get("artists/$id", ArtistEnv.serializer()).let { it.artist to it.albums }
 
     suspend fun track(id: String): Track = get("tracks/$id", Track.serializer())
-    suspend fun artistTop(id: String): List<Track> = get("artists/$id/top", TracksEnv.serializer()).tracks
-    suspend fun search(q: String): SearchResult = get("search", SearchResult.serializer(), query = mapOf("q" to q))
+    override suspend fun artistTop(id: String): List<Track> = get("artists/$id/top", TracksEnv.serializer()).tracks
+    override suspend fun search(q: String): SearchResult = get("search", SearchResult.serializer(), query = mapOf("q" to q))
     suspend fun playback(): PlaybackState? = get("me/playback", PlaybackEnv.serializer()).playback
 
     suspend fun savePlayback(state: PlaybackState) {

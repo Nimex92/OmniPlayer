@@ -1,0 +1,130 @@
+package dev.nimex.omniplayer.ui
+
+import dev.nimex.omniplayer.api.Album
+import dev.nimex.omniplayer.api.Artist
+import dev.nimex.omniplayer.api.BecauseYouListen
+import dev.nimex.omniplayer.api.LibraryApi
+import dev.nimex.omniplayer.api.Playlist
+import dev.nimex.omniplayer.api.PlaylistDetail
+import dev.nimex.omniplayer.api.Recommendations
+import dev.nimex.omniplayer.api.SearchResult
+import dev.nimex.omniplayer.api.Track
+import dev.nimex.omniplayer.data.DownloadSummary
+import dev.nimex.omniplayer.data.DownloadedCollection
+import dev.nimex.omniplayer.data.OfflineLibrary
+import dev.nimex.omniplayer.data.PendingLikeDao
+import dev.nimex.omniplayer.data.PendingLikeEntity
+import dev.nimex.omniplayer.downloads.DownloadControls
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.test.TestDispatcher
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.setMain
+import org.junit.rules.TestWatcher
+import org.junit.runner.Description
+import java.io.IOException
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class MainDispatcherRule(val dispatcher: TestDispatcher = UnconfinedTestDispatcher()) : TestWatcher() {
+    override fun starting(description: Description) = Dispatchers.setMain(dispatcher)
+    override fun finished(description: Description) = Dispatchers.resetMain()
+}
+
+fun track(id: String, album: String = "Disco", albumId: String = "al1") = Track(
+    id = id, title = "Canción $id", artist = "Artista", album = album, albumId = albumId, artistId = "ar1",
+    trackNo = 1, discNo = 1, durationMs = 180_000, hasCover = true,
+)
+
+fun sampleAlbum(id: String) = Album(id, "Álbum $id", "Artista", "ar1", 2020, 3, 540_000, "t1")
+
+/** Servidor falso en memoria: apunta cada llamada; con [failing] todo falla como sin red. */
+class FakeLibraryApi : LibraryApi {
+    val calls = mutableListOf<String>()
+    var failing = false
+    var mixTracks = listOf(track("t1"), track("t2"))
+    var albumTracks = listOf(track("t1"), track("t2"), track("t3"))
+    var searchResult = SearchResult(tracks = listOf(track("s1")))
+
+    private fun hit(name: String) {
+        calls += name
+        if (failing) throw IOException("Sin red")
+    }
+
+    override suspend fun mix(): List<Track> { hit("mix"); return mixTracks }
+    override suspend fun recentAlbums(): List<Album> { hit("recentAlbums"); return listOf(sampleAlbum("al1")) }
+    override suspend fun recommendations(): Recommendations {
+        hit("recommendations")
+        val a = Artist("ar1", "Artista", 1, 3, "t1")
+        return Recommendations(listOf(BecauseYouListen(a, listOf(a))), listOf(sampleAlbum("al2")))
+    }
+    override suspend fun likedTracks(): List<Track> { hit("likedTracks"); return listOf(track("t1")) }
+    override suspend fun likedIds(): Set<String> { hit("likedIds"); return emptySet() }
+    override suspend fun like(trackId: String) = hit("like:$trackId")
+    override suspend fun unlike(trackId: String) = hit("unlike:$trackId")
+    override suspend fun playlists(): List<Playlist> { hit("playlists"); return emptyList() }
+    override suspend fun playlist(id: String): PlaylistDetail { hit("playlist:$id"); throw IOException("no") }
+    override suspend fun albums(offset: Int, limit: Int, sort: String): List<Album> {
+        hit("albums"); return listOf(sampleAlbum("al1"))
+    }
+    override suspend fun album(id: String): Pair<Album, List<Track>> { hit("album:$id"); return sampleAlbum(id) to albumTracks }
+    override suspend fun artists(): List<Artist> { hit("artists"); return emptyList() }
+    override suspend fun artist(id: String): Pair<Artist, List<Album>> {
+        hit("artist:$id"); return Artist(id, "Artista", 1, 3) to listOf(sampleAlbum("al1"))
+    }
+    override suspend fun artistTop(id: String): List<Track> { hit("artistTop:$id"); return emptyList() }
+    override suspend fun search(q: String): SearchResult { hit("search:$q"); return searchResult }
+}
+
+class FakeOffline : OfflineLibrary {
+    val collectionsFlow = MutableStateFlow<List<DownloadedCollection>>(emptyList())
+    val tracksFlow = MutableStateFlow<List<Track>>(emptyList())
+    val searches = mutableListOf<String>()
+    override val collections: Flow<List<DownloadedCollection>> = collectionsFlow
+    override val downloadedTracks: Flow<List<Track>> = tracksFlow
+    override val doneIds: Flow<Set<String>> = tracksFlow.map { l -> l.map { it.id }.toSet() }
+    val failedFlow = MutableStateFlow<List<Track>>(emptyList())
+    override val failedTracks: Flow<List<Track>> = failedFlow
+    override suspend fun search(q: String): List<Track> {
+        searches += q
+        return tracksFlow.value.filter { q.isNotBlank() && it.title.contains(q, ignoreCase = true) }
+    }
+    override suspend fun tracksOf(key: String): List<Track> = tracksFlow.value
+    override suspend fun idsOf(key: String): List<String> = tracksFlow.value.map { it.id }
+}
+
+class FakeDownloads : DownloadControls {
+    val marked = MutableStateFlow<Set<String>>(emptySet())
+    val marks = mutableListOf<Triple<String, String, String?>>()
+    val perKey = mutableMapOf<String, MutableStateFlow<DownloadSummary>>()
+    var failing = false
+
+    fun progressFlow(key: String) = perKey.getOrPut(key) { MutableStateFlow(DownloadSummary(0, 0, 0, 0)) }
+
+    override fun isMarked(key: String): Flow<Boolean> = marked.map { key in it }
+    override fun progressOf(key: String): Flow<DownloadSummary> = progressFlow(key)
+    val summary = MutableStateFlow(DownloadSummary(0, 0, 0, 0))
+    override val progress: Flow<DownloadSummary> = summary
+    override val useMobileData: Flow<Boolean> = MutableStateFlow(false)
+    override suspend fun mark(key: String, title: String, coverTrackId: String?) {
+        if (failing) throw IOException("Sin red")
+        marks += Triple(key, title, coverTrackId)
+        marked.value = marked.value + key
+    }
+    override suspend fun unmark(key: String) { marked.value = marked.value - key }
+    override suspend fun removeAll() { marked.value = emptySet() }
+    override suspend fun setUseMobileData(value: Boolean) = Unit
+    override suspend fun retry() = Unit
+}
+
+class FakePendingLikeDao : PendingLikeDao {
+    val rows = linkedMapOf<String, Boolean>()
+    override suspend fun upsert(like: PendingLikeEntity) { rows[like.trackId] = like.liked }
+    override suspend fun all(): List<PendingLikeEntity> = rows.map { PendingLikeEntity(it.key, it.value) }
+    override suspend fun deleteIfUnchanged(trackId: String, liked: Boolean) {
+        if (rows[trackId] == liked) rows.remove(trackId)
+    }
+}

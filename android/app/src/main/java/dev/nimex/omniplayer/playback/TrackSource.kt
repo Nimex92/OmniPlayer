@@ -51,8 +51,16 @@ fun omniDataSourceFactory(
     server: () -> HttpUrl?,
     token: () -> String?,
 ): DataSource.Factory {
+    val client = bearerClient(http, server, token)
+    return DefaultDataSource.Factory(context, OkHttpDataSource.Factory(client))
+}
+
+/**
+ * Cliente que añade el Bearer solo a las peticiones a nuestro servidor (audio y portadas), nunca a otros dominios.
+ * Delante de los demás interceptores, para que el aviso de 401 de `AppGraph` vea el token con el que se pidió.
+ */
+fun bearerClient(http: OkHttpClient, server: () -> HttpUrl?, token: () -> String?): OkHttpClient {
     val builder = http.newBuilder()
-    // Delante de los demás, para que el aviso de 401 de `AppGraph` vea el token con el que se pidió.
     builder.interceptors().add(0) { chain ->
         val req = chain.request()
         val base = server()
@@ -65,5 +73,5 @@ fun omniDataSourceFactory(
             chain.proceed(req)
         }
     }
-    return DefaultDataSource.Factory(context, OkHttpDataSource.Factory(builder.build()))
+    return builder.build()
 }

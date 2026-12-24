@@ -1,0 +1,88 @@
+package dev.nimex.omniplayer.ui
+
+import android.net.Uri
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.navigation.NavGraph.Companion.findStartDestination
+import androidx.navigation.NavHostController
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import dev.nimex.omniplayer.ui.album.AlbumScreen
+import dev.nimex.omniplayer.ui.artist.ArtistScreen
+import dev.nimex.omniplayer.ui.downloads.DownloadsScreen
+import dev.nimex.omniplayer.ui.home.HomeScreen
+import dev.nimex.omniplayer.ui.library.LibraryScreen
+import dev.nimex.omniplayer.ui.likes.LikesScreen
+import dev.nimex.omniplayer.ui.player.PlayerScreen
+import dev.nimex.omniplayer.ui.playlist.PlaylistScreen
+import dev.nimex.omniplayer.ui.search.SearchScreen
+
+object Routes {
+    const val HOME = "inicio"
+    const val SEARCH = "buscar"
+    const val LIBRARY = "biblioteca"
+    const val ALBUM = "album/{id}"
+    const val ARTIST = "artista/{id}"
+    const val PLAYLIST = "lista/{id}"
+    const val LIKES = "megusta"
+    const val DOWNLOADS = "descargas"
+    const val PLAYER = "reproductor"
+
+    fun album(id: String) = "album/${Uri.encode(id)}"
+    fun artist(id: String) = "artista/${Uri.encode(id)}"
+    fun playlist(id: String) = "lista/${Uri.encode(id)}"
+
+    /** Pestañas de la barra de abajo. */
+    val TABS = listOf(HOME, SEARCH, LIBRARY)
+}
+
+/** Va a una pestaña de abajo conservando el estado de cada una. */
+fun NavHostController.openTab(route: String) = navigate(route) {
+    popUpTo(graph.findStartDestination().id) { saveState = true }
+    launchSingleTop = true
+    restoreState = true
+}
+
+@Composable
+fun OmniNavHost(
+    nav: NavHostController,
+    padding: PaddingValues,
+    greeting: String,
+    onOpenDownloaded: (String) -> Unit,
+) {
+    val back: () -> Unit = { nav.popBackStack() }
+    val openAlbum: (String) -> Unit = { nav.navigate(Routes.album(it)) }
+    val openArtist: (String) -> Unit = { nav.navigate(Routes.artist(it)) }
+    NavHost(nav, startDestination = Routes.HOME, modifier = Modifier.fillMaxSize().padding(padding)) {
+        composable(Routes.HOME) {
+            HomeScreen(
+                greeting = greeting,
+                onOpenAlbum = openAlbum,
+                onOpenArtist = openArtist,
+                onOpenDownloaded = onOpenDownloaded,
+                onOpenDownloads = { nav.navigate(Routes.DOWNLOADS) },
+            )
+        }
+        composable(Routes.SEARCH) { SearchScreen(onOpenAlbum = openAlbum, onOpenArtist = openArtist) }
+        composable(Routes.LIBRARY) {
+            LibraryScreen(
+                onOpenLikes = { nav.navigate(Routes.LIKES) },
+                onOpenDownloads = { nav.navigate(Routes.DOWNLOADS) },
+                onOpenPlaylist = { nav.navigate(Routes.playlist(it)) },
+                onOpenArtist = openArtist,
+                onOpenAlbum = openAlbum,
+            )
+        }
+        composable(Routes.ALBUM) { AlbumScreen(it.arguments?.getString("id").orEmpty(), back) }
+        composable(Routes.ARTIST) {
+            ArtistScreen(it.arguments?.getString("id").orEmpty(), back, openAlbum)
+        }
+        composable(Routes.PLAYLIST) { PlaylistScreen(it.arguments?.getString("id").orEmpty(), back) }
+        composable(Routes.LIKES) { LikesScreen(back) }
+        composable(Routes.DOWNLOADS) { DownloadsScreen(onBack = back, onOpenDownloaded = onOpenDownloaded) }
+        composable(Routes.PLAYER) { PlayerScreen(onClose = back) }
+    }
+}

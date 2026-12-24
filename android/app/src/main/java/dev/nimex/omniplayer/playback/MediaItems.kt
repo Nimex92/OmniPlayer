@@ -18,10 +18,20 @@ private const val EXTRA_TRACK = "dev.nimex.omniplayer.track"
 private val itemJson = Json { ignoreUnknownKeys = true; explicitNulls = false }
 
 /** `MediaItem` de una canción: `mediaId` = id de la canción, con sus metadatos y la `Track` entera en los extras. */
+fun Track.toMediaItem(uri: Uri, coverUri: Uri): MediaItem =
+    MediaItem.Builder().setMediaId(id).setUri(uri).setMediaMetadata(metadata(coverUri)).build()
+
+/**
+ * `MediaItem` sin URI para mandarlo desde la interfaz por el `MediaController`: el servicio lo completa con el
+ * archivo descargado o el servidor (`onAddMediaItems`). La portada la pone también el servicio.
+ */
+fun Track.toRequestItem(): MediaItem =
+    MediaItem.Builder().setMediaId(id).setMediaMetadata(metadata(null)).build()
+
 @OptIn(UnstableApi::class)
-fun Track.toMediaItem(uri: Uri, coverUri: Uri): MediaItem {
-    val extras = Bundle().apply { putString(EXTRA_TRACK, itemJson.encodeToString(Track.serializer(), this@toMediaItem)) }
-    val metadata = MediaMetadata.Builder()
+private fun Track.metadata(coverUri: Uri?): MediaMetadata {
+    val extras = Bundle().apply { putString(EXTRA_TRACK, itemJson.encodeToString(Track.serializer(), this@metadata)) }
+    return MediaMetadata.Builder()
         .setTitle(title)
         .setArtist(artist)
         .setAlbumTitle(album)
@@ -34,7 +44,6 @@ fun Track.toMediaItem(uri: Uri, coverUri: Uri): MediaItem {
         .setMediaType(MediaMetadata.MEDIA_TYPE_MUSIC)
         .setExtras(extras)
         .build()
-    return MediaItem.Builder().setMediaId(id).setUri(uri).setMediaMetadata(metadata).build()
 }
 
 /** La `Track` que lleva un `MediaItem` creado con [toMediaItem] (null si viene de otro sitio). */

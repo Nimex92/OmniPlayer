@@ -1,6 +1,7 @@
 package dev.nimex.omniplayer.playback
 
 import android.content.Intent
+import android.os.Bundle
 import android.net.Uri
 import android.os.Build
 import android.os.SystemClock
@@ -11,14 +12,19 @@ import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
+import androidx.media3.common.Timeline
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DataSourceBitmapLoader
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.exoplayer.source.ShuffleOrder
 import androidx.media3.session.CacheBitmapLoader
 import androidx.media3.session.LibraryResult
 import androidx.media3.session.MediaLibraryService
 import androidx.media3.session.MediaSession
+import androidx.media3.session.SessionCommand
+import androidx.media3.session.SessionError
+import androidx.media3.session.SessionResult
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import com.google.common.util.concurrent.MoreExecutors
@@ -57,6 +63,12 @@ class PlaybackService : MediaLibraryService() {
     private var ticker: Job? = null
     private val accountWatch = AccountWatch()
     private val bitmapExecutor = Executors.newSingleThreadExecutor()
+
+    /**
+     * Orden aleatorio guardado de una cola que se está reanudando desde los auriculares o el coche: la sesión pone
+     * la cola después de `onPlaybackResumption` y ExoPlayer haría un orden nuevo, así que se aplica al llegar.
+     */
+    private var pendingShuffleOrder: List<Int>? = null
 
     // Escucha en curso: si está abierta y cuánto se ha oído de verdad (sin contar pausas ni saltos).
     private var playOpen = false
@@ -196,6 +208,35 @@ class PlaybackService : MediaLibraryService() {
         override fun onPlaybackStateChanged(playbackState: Int) {
             if (playbackState == Player.STATE_ENDED && playOpen) closePlay(completed = true)
         }
+
+        override fun onTimelineChanged(timeline: Timeline, reason: Int) {
+            if (reason != Player.TIMELINE_CHANGE_REASON_PLAYLIST_CHANGED) return
+            val order = pendingShuffleOrder ?: return
+            pendingShuffleOrder = null
+            if (order.size == player.mediaItemCount && player.shuffleModeEnabled) {
+                player.setShuffleOrder(ShuffleOrder.DefaultShuffleOrder(order.toIntArray(), System.nanoTime()))
+            }
+        }
+    }
+
+    /**
+     * Al abrir la app (lo pide la interfaz por el `MediaController`): si no suena nada, carga la cola de
+     * `PlaybackSync.restoreOnOpen` en pausa, con su orden aleatorio.
+     */
+    private suspend fun restoreOnOpen() {
+        graph.session.restore()
+        accountWatch.prime(graph.session.state.value, serverKey())
+        if (!hasAccount() || player.isPlaying) return
+        val state = graph.playbackSync.restoreOnOpen(isPlaying = false) ?: return
+        val items = try {
+            itemsFor(state)
+        } catch (e: IOException) {
+            Log.w(TAG, "No se puede cargar la cola guardada", e)
+            return
+        }
+        // Mientras se pedía al servidor puede haber empezado a sonar algo (o haberse cerrado la sesión).
+        if (player.isPlaying || !hasAccount()) return
+        player.restore(state, items)
     }
 
     /** Cada 15 s sonando: guarda la cola y apunta lo escuchado. Solo mientras suena. */
@@ -251,6 +292,37 @@ class PlaybackService : MediaLibraryService() {
 
     /** Callback mínimo: solo la raíz. La Tarea 9 añade el árbol (`onGetChildren`, búsqueda…). */
     private inner class LibraryCallback : MediaLibrarySession.Callback {
+        /** La propia app puede pedir además «cargar lo que sonaba al abrir». */
+        override fun onConnect(
+            session: MediaSession,
+            controller: MediaSession.ControllerInfo,
+        ): MediaSession.ConnectionResult {
+            val builder = MediaSession.ConnectionResult.AcceptedResultBuilder(session)
+            if (controller.packageName == packageName) {
+                builder.setAvailableSessionCommands(
+                    MediaSession.ConnectionResult.DEFAULT_SESSION_AND_LIBRARY_COMMANDS.buildUpon()
+                        .add(SessionCommand(CMD_RESTORE_ON_OPEN, Bundle.EMPTY))
+                        .build(),
+                )
+            }
+            return builder.build()
+        }
+
+        override fun onCustomCommand(
+            session: MediaSession,
+            controller: MediaSession.ControllerInfo,
+            customCommand: SessionCommand,
+            args: Bundle,
+        ): ListenableFuture<SessionResult> {
+            if (customCommand.customAction != CMD_RESTORE_ON_OPEN) {
+                return Futures.immediateFuture(SessionResult(SessionError.ERROR_NOT_SUPPORTED))
+            }
+            return scope.future {
+                restoreOnOpen()
+                SessionResult(SessionResult.RESULT_SUCCESS)
+            }
+        }
+
         override fun onGetLibraryRoot(
             session: MediaLibrarySession,
             browser: MediaSession.ControllerInfo,
@@ -288,8 +360,9 @@ class PlaybackService : MediaLibraryService() {
             val items = itemsFor(state)
             if (items.isEmpty()) throw IllegalStateException("La cola guardada está vacía")
             player.repeatMode = repeatToPlayer(state.repeat)
-            // El orden aleatorio guardado no se puede pasar aquí: ExoPlayer hace uno nuevo.
             player.shuffleModeEnabled = state.shuffle
+            // El orden aleatorio guardado no se puede pasar aquí: se aplica cuando la sesión ponga la cola.
+            pendingShuffleOrder = state.order.takeIf { state.shuffle && it.size == items.size }
             MediaSession.MediaItemsWithStartPosition(
                 items,
                 state.startIndex().coerceIn(0, items.lastIndex),
@@ -300,6 +373,9 @@ class PlaybackService : MediaLibraryService() {
 
     companion object {
         const val ROOT_ID = "root"
+
+        /** Orden de la interfaz al abrir la app: cargar lo que sonaba si no suena nada. */
+        const val CMD_RESTORE_ON_OPEN = "dev.nimex.omniplayer.RESTORE_ON_OPEN"
         private const val SAVE_EVERY_MS = 15_000L
         private const val TAG = "PlaybackService"
     }

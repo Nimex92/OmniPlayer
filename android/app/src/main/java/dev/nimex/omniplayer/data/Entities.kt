@@ -74,3 +74,13 @@ data class PlaybackSnapshotEntity(
     val savedAt: Long,
     val serverUpdatedAt: Long?,
 )
+
+/**
+ * «Me gusta» marcado o quitado sin red (o que el servidor no recibió), pendiente de mandar. Una fila por canción:
+ * vale el último estado que eligió el usuario.
+ */
+@Entity(tableName = "pending_likes")
+data class PendingLikeEntity(
+    @PrimaryKey val trackId: String,
+    val liked: Boolean,
+)

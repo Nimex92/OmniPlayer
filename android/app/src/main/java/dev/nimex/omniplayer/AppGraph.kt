@@ -4,6 +4,18 @@ import android.content.Context
 import androidx.datastore.preferences.preferencesDataStore
 import androidx.media3.datasource.DataSource
 import androidx.work.WorkManager
+import coil3.ImageLoader
+import coil3.network.okhttp.OkHttpNetworkFetcherFactory
+import coil3.request.crossfade
+import dev.nimex.omniplayer.data.OfflineLibrary
+import dev.nimex.omniplayer.data.RoomOfflineLibrary
+import dev.nimex.omniplayer.likes.Likes
+import dev.nimex.omniplayer.playback.bearerClient
+import dev.nimex.omniplayer.playback.launchSyncWhenOnline
+import dev.nimex.omniplayer.session.SessionState
+import dev.nimex.omniplayer.ui.Messages
+import kotlinx.coroutines.flow.map
+import java.util.concurrent.atomic.AtomicBoolean
 import dev.nimex.omniplayer.api.OmniApi
 import dev.nimex.omniplayer.data.OmniDatabase
 import dev.nimex.omniplayer.data.wipe
@@ -23,6 +35,7 @@ import dev.nimex.omniplayer.session.SessionStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import java.util.UUID
 import java.util.concurrent.TimeUnit
@@ -50,8 +63,11 @@ class AppGraph(context: Context) {
     private val logoutCleanups: List<suspend () -> Unit> = listOf(
         { playReporter.reset() },
         { playbackSync.reset() },
+        { likes.reset() },
+        { restoredFor = null },
         { downloads.removeAll() },
         { db.wipe() },
+        { clearImageCache() },
     )
 
     val session: SessionRepository by lazy {
@@ -126,5 +142,55 @@ class AppGraph(context: Context) {
 
     val playbackSync: PlaybackSync by lazy {
         PlaybackSync(api, db.playback(), connectivity, System::currentTimeMillis, active = ::hasAccount)
+    }
+
+    /** Lo descargado, para las pantallas. */
+    val offline: OfflineLibrary by lazy { RoomOfflineLibrary(db) }
+
+    /** «Me gusta», con su cola para cuando no hay red (`pending_likes`). */
+    val likes: Likes by lazy {
+        Likes(
+            api = api,
+            dao = db.pendingLikes(),
+            connectivity = connectivity,
+            active = ::hasAccount,
+            offlineLiked = { db.collections().trackIds(Downloads.LIKES).toSet() },
+        )
+    }
+
+    /** Avisos cortos para el usuario. */
+    val messages = Messages()
+
+    /** Portadas con Coil: el mismo cliente HTTP, con el Bearer solo hacia nuestro servidor. */
+    val imageLoader: ImageLoader by lazy {
+        val client = bearerClient(httpClient, { session.server() }, { session.token() })
+        ImageLoader.Builder(appContext)
+            .components { add(OkHttpNetworkFetcherFactory(callFactory = { client })) }
+            .crossfade(true)
+            .build()
+    }
+
+    /** Al cerrar sesión no quedan en el móvil las portadas de la cuenta. */
+    private suspend fun clearImageCache() = withContext(Dispatchers.IO) {
+        imageLoader.memoryCache?.clear()
+        imageLoader.diskCache?.clear()
+    }
+
+    /** Cuenta (id) para la que ya se cargó la cola al abrir la app en este proceso. */
+    @Volatile var restoredFor: String? = null
+
+    private val appSyncStarted = AtomicBoolean(false)
+
+    /** Una vez por proceso: al tener red y sesión, manda los «me gusta» pendientes y vuelve a leerlos. */
+    fun startAppSync() {
+        if (!appSyncStarted.compareAndSet(false, true)) return
+        appScope.launchSyncWhenOnline(
+            ready = session.ready,
+            online = connectivity.online,
+            loggedIn = session.state.map { it is SessionState.LoggedIn },
+        ) {
+            likes.flush()
+            likes.refresh()
+        }
     }
 }

@@ -1,0 +1,207 @@
+package dev.nimex.omniplayer.ui
+
+import android.Manifest
+import android.content.Context
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Column
+import androidx.compose.material3.Icon
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.platform.LocalContext
+import androidx.core.content.ContextCompat
+import androidx.navigation.compose.currentBackStackEntryAsState
+import androidx.navigation.compose.rememberNavController
+import dev.nimex.omniplayer.AppGraph
+import dev.nimex.omniplayer.api.User
+import dev.nimex.omniplayer.ui.components.OmniIcons
+import dev.nimex.omniplayer.ui.player.MiniPlayer
+import dev.nimex.omniplayer.ui.player.PlayDecision
+import dev.nimex.omniplayer.ui.player.decidePlay
+import dev.nimex.omniplayer.ui.theme.OmniColors
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
+import java.io.IOException
+import java.time.LocalTime
+
+/** Raíz de la app con la sesión iniciada: pestañas, minirreproductor, avisos y lo que se hace al abrir. */
+@Composable
+fun OmniRoot(graph: AppGraph, player: PlayerConnection, user: User) {
+    val context = LocalContext.current
+    val done by graph.offline.doneIds.collectAsState(emptySet())
+    val doneNow = rememberUpdatedState(done)
+    val notifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
+
+    // Al abrir la app con sesión: retomar descargas, leer los «me gusta» y cargar lo que sonaba.
+    LaunchedEffect(user.id) {
+        if (graph.restoredFor != user.id) {
+            graph.restoredFor = user.id
+            player.restoreOnOpen()
+        }
+        try {
+            graph.downloads.enqueue()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // WorkManager no disponible: lo retoma la sincronización periódica o el siguiente arranque.
+        }
+        graph.likes.refresh()
+    }
+
+    val deps = remember(graph, player) {
+        UiDeps(
+            api = graph.api,
+            connectivity = graph.connectivity,
+            offline = graph.offline,
+            downloads = graph.downloads,
+            likes = graph.likes,
+            messages = graph.messages,
+            player = player,
+            coverUrl = { id ->
+                try {
+                    graph.api.coverUrl(id).toString()
+                } catch (e: IOException) {
+                    null
+                }
+            },
+            play = { tracks, start, shuffle, tapped ->
+                when (val d = decidePlay(tracks, start, tapped, graph.connectivity.online.value, doneNow.value)) {
+                    is PlayDecision.Blocked -> graph.messages.show(d.message)
+                    is PlayDecision.Play -> {
+                        askNotificationsOnce(context) { notifications.launch(it) }
+                        player.playQueue(d.tracks, d.start, shuffle)
+                    }
+                }
+            },
+            likeToggle = { id, liked -> graph.appScope.launch { graph.likes.set(id, liked) } },
+            logout = { graph.appScope.launch { graph.session.logout() } },
+        )
+    }
+
+    OmniShell(deps)
+}
+
+/**
+ * Pestañas, minirreproductor y avisos, solo con [deps] (las pruebas lo pintan con dependencias falsas).
+ */
+@Composable
+fun OmniShell(deps: UiDeps) {
+    val scope = rememberCoroutineScope()
+    val nav = rememberNavController()
+    val snackbar = remember { SnackbarHostState() }
+    LaunchedEffect(deps) {
+        deps.messages.flow.collect {
+            snackbar.currentSnackbarData?.dismiss()
+            snackbar.showSnackbar(it)
+        }
+    }
+
+    val openDownloaded: (String) -> Unit = { key ->
+        when {
+            key == "likes" -> nav.navigate(Routes.LIKES)
+            key.startsWith("album:") -> nav.navigate(Routes.album(key.removePrefix("album:")))
+            key.startsWith("playlist:") -> nav.navigate(Routes.playlist(key.removePrefix("playlist:")))
+            else -> scope.launch {
+                val tracks = deps.offline.tracksOf(key)
+                if (tracks.isEmpty()) {
+                    deps.messages.show("Esta canción aún no se ha descargado.")
+                } else {
+                    deps.play(tracks, 0, false, false)
+                }
+            }
+        }
+    }
+
+    val entry by nav.currentBackStackEntryAsState()
+    val route = entry?.destination?.route
+    val inPlayer = route == Routes.PLAYER
+
+    androidx.compose.runtime.CompositionLocalProvider(LocalDeps provides deps) {
+        Scaffold(
+            containerColor = OmniColors.Ink,
+            snackbarHost = { SnackbarHost(snackbar) },
+            bottomBar = {
+                if (!inPlayer) {
+                    Column {
+                        MiniPlayer(onOpen = { nav.navigate(Routes.PLAYER) { launchSingleTop = true } })
+                        NavigationBar(containerColor = OmniColors.Plum) {
+                            TabItem(route, Routes.HOME, "Inicio", OmniIcons.Home) { nav.openTab(Routes.HOME) }
+                            TabItem(route, Routes.SEARCH, "Buscar", OmniIcons.Search) { nav.openTab(Routes.SEARCH) }
+                            TabItem(route, Routes.LIBRARY, "Biblioteca", OmniIcons.Library) {
+                                nav.openTab(Routes.LIBRARY)
+                            }
+                        }
+                    }
+                }
+            },
+        ) { padding ->
+            OmniNavHost(nav, padding, greeting(), openDownloaded)
+        }
+    }
+}
+
+@Composable
+private fun androidx.compose.foundation.layout.RowScope.TabItem(
+    current: String?,
+    route: String,
+    label: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    onClick: () -> Unit,
+) {
+    NavigationBarItem(
+        selected = current == route,
+        onClick = onClick,
+        icon = { Icon(icon, contentDescription = null) },
+        label = { Text(label) },
+        colors = NavigationBarItemDefaults.colors(
+            selectedIconColor = OmniColors.Fog,
+            selectedTextColor = OmniColors.Fog,
+            indicatorColor = OmniColors.Violet,
+            unselectedIconColor = OmniColors.Haze,
+            unselectedTextColor = OmniColors.Haze,
+        ),
+    )
+}
+
+private fun greeting(): String {
+    val h = LocalTime.now().hour
+    return when {
+        h < 6 -> "Buenas noches"
+        h < 13 -> "Buenos días"
+        h < 21 -> "Buenas tardes"
+        else -> "Buenas noches"
+    }
+}
+
+/**
+ * La primera vez que se pone algo a sonar (Android 13 o más), pide permiso para la notificación del reproductor.
+ * Solo se pregunta una vez; si se niega, la música suena igual.
+ */
+private fun askNotificationsOnce(context: Context, launch: (String) -> Unit) {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
+    if (ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) ==
+        PackageManager.PERMISSION_GRANTED
+    ) {
+        return
+    }
+    val prefs = context.getSharedPreferences("ui", Context.MODE_PRIVATE)
+    if (prefs.getBoolean(KEY_NOTIFICATIONS_ASKED, false)) return
+    prefs.edit().putBoolean(KEY_NOTIFICATIONS_ASKED, true).apply()
+    launch(Manifest.permission.POST_NOTIFICATIONS)
+}
+
+private const val KEY_NOTIFICATIONS_ASKED = "notifications_asked"

@@ -57,6 +57,10 @@ abstract class CollectionDao {
 
     @Query("SELECT COUNT(*) > 0 FROM collections WHERE `key` = :key")
     abstract fun isMarked(key: String): Flow<Boolean>
+
+    /** Canciones que pide la colección, en su orden. */
+    @Query("SELECT trackId FROM collection_tracks WHERE collectionKey = :key ORDER BY position")
+    abstract suspend fun trackIds(key: String): List<String>
 }
 
 /** Progreso de las descargas: canciones ya bajadas de las `total` marcadas, lo que ocupan y cuántas fallaron. */
@@ -98,6 +102,18 @@ interface FileDao {
             "AND trackId IN (SELECT trackId FROM collection_tracks)) AS failed",
     )
     fun summary(): Flow<DownloadSummary>
+
+    /** Como [summary], pero solo de las canciones de una colección. */
+    @Query(
+        "SELECT (SELECT COUNT(*) FROM files WHERE state = 'done' " +
+            "AND trackId IN (SELECT trackId FROM collection_tracks WHERE collectionKey = :key)) AS done, " +
+            "(SELECT COUNT(*) FROM collection_tracks WHERE collectionKey = :key) AS total, " +
+            "(SELECT COALESCE(SUM(bytes), 0) FROM files WHERE state = 'done' " +
+            "AND trackId IN (SELECT trackId FROM collection_tracks WHERE collectionKey = :key)) AS bytes, " +
+            "(SELECT COUNT(*) FROM files WHERE state = 'failed' " +
+            "AND trackId IN (SELECT trackId FROM collection_tracks WHERE collectionKey = :key)) AS failed",
+    )
+    fun collectionSummary(key: String): Flow<DownloadSummary>
 
     @Query("SELECT * FROM files WHERE trackId = :id")
     suspend fun byTrack(id: String): FileEntity?
@@ -155,6 +171,21 @@ abstract class TrackDao {
     )
     abstract fun downloadedTracks(): Flow<List<TrackEntity>>
 
+    /** Canciones de las colecciones marcadas que no se han podido descargar. */
+    @Query(
+        "SELECT * FROM tracks WHERE id IN (SELECT trackId FROM files WHERE state = 'failed') " +
+            "AND id IN (SELECT trackId FROM collection_tracks) ORDER BY artist, album, discNo, trackNo, title",
+    )
+    abstract fun failedTracks(): Flow<List<TrackEntity>>
+
+    /** Canciones ya descargadas de una colección, en el orden de la colección. */
+    @Query(
+        "SELECT tracks.* FROM collection_tracks JOIN tracks ON tracks.id = collection_tracks.trackId " +
+            "WHERE collection_tracks.collectionKey = :key " +
+            "AND tracks.id IN (SELECT trackId FROM files WHERE state = 'done') ORDER BY collection_tracks.position",
+    )
+    abstract suspend fun downloadedIn(key: String): List<TrackEntity>
+
     @Query(
         "SELECT * FROM tracks WHERE id IN (SELECT trackId FROM files WHERE state = 'done') " +
             "AND searchKey LIKE :pattern ESCAPE '\\' ORDER BY artist, album, discNo, trackNo, title",
@@ -167,4 +198,17 @@ abstract class TrackDao {
             .replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
         return searchByKey("%$escaped%")
     }
+}
+
+@Dao
+interface PendingLikeDao {
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(like: PendingLikeEntity)
+
+    @Query("SELECT * FROM pending_likes")
+    suspend fun all(): List<PendingLikeEntity>
+
+    /** Borra el pendiente solo si sigue siendo el que se mandó (si el usuario lo cambió mientras, se queda). */
+    @Query("DELETE FROM pending_likes WHERE trackId = :trackId AND liked = :liked")
+    suspend fun deleteIfUnchanged(trackId: String, liked: Boolean)
 }

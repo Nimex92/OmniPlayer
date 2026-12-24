@@ -30,6 +30,25 @@ import kotlinx.serialization.json.Json
 import java.io.File
 import java.util.concurrent.TimeUnit
 
+/** Lo que las pantallas usan de las descargas (las pruebas usan uno falso). */
+interface DownloadControls {
+    fun isMarked(key: String): Flow<Boolean>
+
+    /** Progreso de una colección: cuántas de sus canciones están ya en el móvil. */
+    fun progressOf(key: String): Flow<DownloadSummary>
+
+    /** Progreso de todo lo marcado. */
+    val progress: Flow<DownloadSummary>
+    val useMobileData: Flow<Boolean>
+    suspend fun mark(key: String, title: String, coverTrackId: String?)
+    suspend fun unmark(key: String)
+    suspend fun removeAll()
+    suspend fun setUseMobileData(value: Boolean)
+
+    /** Vuelve a intentar ya lo que falta y lo que falló. */
+    suspend fun retry()
+}
+
 /**
  * Colecciones marcadas para escuchar sin conexión («likes», «album:<id>», «playlist:<id>», «track:<id>») y sus
  * archivos en `<filesDir>/music/`. Una canción que está en varias colecciones se guarda una vez y solo se borra
@@ -44,20 +63,22 @@ class Downloads(
     /** False tras cerrar sesión o mientras se borra una cuenta: entonces no se escribe nada. */
     private val canWrite: () -> Boolean = { true },
     private val clock: () -> Long = System::currentTimeMillis,
-) {
+) : DownloadControls {
     /** Una sola operación sobre colecciones a la vez (marcar, quitar, refrescar, borrar todo). */
     private val mutex = Mutex()
     private val musicDir = File(filesDir, MUSIC_DIR)
     private val json = Json { encodeDefaults = true }
 
-    fun isMarked(key: String): Flow<Boolean> = db.collections().isMarked(key)
+    override fun isMarked(key: String): Flow<Boolean> = db.collections().isMarked(key)
 
-    val progress: Flow<DownloadSummary> = db.files().summary()
+    override fun progressOf(key: String): Flow<DownloadSummary> = db.files().collectionSummary(key)
 
-    val useMobileData: Flow<Boolean> = settings.useMobileData
+    override val progress: Flow<DownloadSummary> = db.files().summary()
+
+    override val useMobileData: Flow<Boolean> = settings.useMobileData
 
     /** Cambia el ajuste y vuelve a encolar la descarga con la nueva restricción de red. */
-    suspend fun setUseMobileData(value: Boolean) {
+    override suspend fun setUseMobileData(value: Boolean) {
         settings.setUseMobileData(value)
         schedule(ExistingWorkPolicy.REPLACE)
     }
@@ -66,7 +87,7 @@ class Downloads(
      * Guarda la colección y sus canciones y encola la descarga. Si no se pueden pedir las canciones (sin red, error
      * del servidor) lanza la excepción y no se guarda nada.
      */
-    suspend fun mark(key: String, title: String, coverTrackId: String?) {
+    override suspend fun mark(key: String, title: String, coverTrackId: String?) {
         mutex.withLock {
             if (!canWrite()) return
             val tracks = fetch(key)
@@ -82,7 +103,7 @@ class Downloads(
     }
 
     /** Quita la colección y borra los archivos que ya no pide ninguna otra. */
-    suspend fun unmark(key: String) {
+    override suspend fun unmark(key: String) {
         mutex.withLock {
             db.collections().delete(key)
             cleanup()
@@ -117,7 +138,7 @@ class Downloads(
     }
 
     /** Quita todas las colecciones y borra la carpeta de música entera (también al cerrar sesión). */
-    suspend fun removeAll() {
+    override suspend fun removeAll() {
         workManager.cancelUniqueWork(DOWNLOAD_WORK).await()
         workManager.cancelUniqueWork(SYNC_WORK).await()
         mutex.withLock {
@@ -135,6 +156,9 @@ class Downloads(
      * falta nada, así recoge también lo recién marcado) y la sincronización periódica.
      */
     suspend fun enqueue() = schedule(ExistingWorkPolicy.KEEP)
+
+    /** «Reintentar»: lanza ya una descarga nueva (sustituye a la que espera su turno tras un fallo). */
+    override suspend fun retry() = schedule(ExistingWorkPolicy.REPLACE)
 
     private suspend fun schedule(policy: ExistingWorkPolicy) {
         if (!canWrite()) return

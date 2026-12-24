@@ -4,6 +4,8 @@ import android.content.Context
 import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -15,8 +17,9 @@ import kotlinx.coroutines.withContext
         FileEntity::class,
         PendingPlayEntity::class,
         PlaybackSnapshotEntity::class,
+        PendingLikeEntity::class,
     ],
-    version = 1,
+    version = 2,
     exportSchema = true,
 )
 abstract class OmniDatabase : RoomDatabase() {
@@ -25,10 +28,23 @@ abstract class OmniDatabase : RoomDatabase() {
     abstract fun pendingPlays(): PendingPlayDao
     abstract fun playback(): PlaybackDao
     abstract fun tracks(): TrackDao
+    abstract fun pendingLikes(): PendingLikeDao
 
     companion object {
         fun create(context: Context): OmniDatabase =
-            Room.databaseBuilder(context.applicationContext, OmniDatabase::class.java, "omniplayer.db").build()
+            Room.databaseBuilder(context.applicationContext, OmniDatabase::class.java, "omniplayer.db")
+                .addMigrations(MIGRATION_1_2)
+                .build()
+    }
+}
+
+/** 1 → 2: cola de «me gusta» hechos sin red. */
+val MIGRATION_1_2 = object : Migration(1, 2) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `pending_likes` (`trackId` TEXT NOT NULL, `liked` INTEGER NOT NULL, " +
+                "PRIMARY KEY(`trackId`))",
+        )
     }
 }
 
