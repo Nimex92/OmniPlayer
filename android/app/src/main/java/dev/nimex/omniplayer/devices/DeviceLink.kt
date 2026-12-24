@@ -5,18 +5,21 @@ import dev.nimex.omniplayer.playback.Connectivity
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.transformLatest
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
@@ -73,8 +76,8 @@ private const val CLOSE_FULL = 4008
 private const val CLOSE_NORMAL = 1000
 
 /**
- * Conexión de la app con el canal de dispositivos. Solo está abierta si la app está en primer plano o sonando, y hay
- * red y sesión ([shouldConnect]); al abrir manda `hello` (con el mismo `conn` siempre, para que una reconexión
+ * Conexión de la app con el canal de dispositivos. Solo está abierta si la app está en primer plano o sonando (o hace
+ * menos de [STOPPED_LINGER_MS] que paró, con el servicio vivo), y hay red y sesión ([shouldConnect]); al abrir manda `hello` (con el mismo `conn` siempre, para que una reconexión
  * sustituya a la vieja sin cortar la música), contesta los `ping` y reconecta (1, 2, 5, 10 y 30 s; 30 s tras un 4008)
  * si se corta o pasan 40 s sin oír nada. Con 4401 no vuelve a intentarlo con ese token.
  */
@@ -96,7 +99,20 @@ class DeviceLink(
     @Volatile var executor: DeviceExecutor? = null
 
     private val foreground = MutableStateFlow(false)
-    private val playing = MutableStateFlow(false)
+    /** Si suena y, si no, desde cuándo dejó de sonar con el servicio vivo (juntos, para cambiarlos a la vez). */
+    private data class Sound(val playing: Boolean, val stoppedAt: Long?)
+    private val sound = MutableStateFlow(Sound(playing = false, stoppedAt = null))
+
+    /** Si suena y cuánto hace que paró; vuelve a salir al cumplirse [STOPPED_LINGER_MS], para cerrar entonces. */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private val sounding: Flow<Pair<Boolean, Long?>> = sound.transformLatest { s ->
+        val at = s.stoppedAt
+        if (s.playing || at == null) return@transformLatest emit(s.playing to null)
+        val since = clock() - at
+        emit(false to since)
+        if (since < STOPPED_LINGER_MS) delay(STOPPED_LINGER_MS - since)
+        emit(false to maxOf(clock() - at, STOPPED_LINGER_MS))
+    }
 
     /** Tras cerrar sesión no se vuelve a conectar hasta que la sesión cae y vuelve. */
     private val held = MutableStateFlow(false)
@@ -140,8 +156,8 @@ class DeviceLink(
         if (!started.compareAndSet(false, true)) return
         scope.launch { loggedIn.collect { if (!it) held.value = false } }
         scope.launch {
-            combine(foreground, playing, connectivity.online, loggedIn, held) { f, p, o, l, h ->
-                shouldConnect(f, p, o, l) && !h
+            combine(foreground, sounding, connectivity.online, loggedIn, held) { f, (p, stoppedFor), o, l, h ->
+                shouldConnect(f, p, o, l, stoppedFor) && !h
             }.distinctUntilChanged().collectLatest { want ->
                 if (!want) return@collectLatest
                 coroutineScope {
@@ -157,8 +173,20 @@ class DeviceLink(
         foreground.value = value
     }
 
+    /** Suena o deja de sonar (con el servicio de reproducción vivo): al parar, sigue conectado [STOPPED_LINGER_MS]. */
     fun setPlaying(value: Boolean) {
-        playing.value = value
+        sound.update { s ->
+            when {
+                value -> Sound(playing = true, stoppedAt = null)
+                s.playing -> Sound(playing = false, stoppedAt = clock())
+                else -> s
+            }
+        }
+    }
+
+    /** El servicio de reproducción se ha cerrado: ya no hay nada que mandar desde aquí. */
+    fun serviceStopped() {
+        sound.value = Sound(playing = false, stoppedAt = null)
     }
 
     /**
@@ -298,7 +326,7 @@ class DeviceLink(
                             // `conn` fijo por instalación (el id del dispositivo): al reconectar, sustituye a la vieja.
                             ws.send(DeviceJson.encode(ClientMessage.Hello(info, conn = info.id)))
                             // Empezó a sonar sin conexión (auriculares, coche): reclama ser el activo tras el `hello`.
-                            val pending = latest?.takeIf { it.playing && playing.value }
+                            val pending = latest?.takeIf { it.playing && sound.value.playing }
                             if (pending != null) {
                                 startClaim()
                                 ws.send(DeviceJson.encode(ClientMessage.State(pending)))

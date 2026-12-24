@@ -14,9 +14,18 @@ const val FULL_WAIT_MS = 30_000L
 
 private val RECONNECT_MS = longArrayOf(1000, 2000, 5000, 10_000, 30_000)
 
-/** Para no gastar batería: abierto solo en primer plano o sonando, y con red y sesión. */
-fun shouldConnect(foreground: Boolean, playing: Boolean, online: Boolean, loggedIn: Boolean): Boolean =
-    (foreground || playing) && online && loggedIn
+/**
+ * Tras dejar de sonar (con el servicio de reproducción aún vivo), la conexión sigue abierta 5 min: así una pausa desde
+ * otro dispositivo no saca al móvil de la lista y un «reproducir» de allí vuelve a sonar aquí.
+ */
+const val STOPPED_LINGER_MS = 5 * 60_000L
+
+/**
+ * Para no gastar batería: abierto solo en primer plano, sonando o hace menos de [STOPPED_LINGER_MS] que dejó de sonar
+ * ([stoppedForMs]; `null` si no ha sonado o el servicio ya no existe), y con red y sesión.
+ */
+fun shouldConnect(foreground: Boolean, playing: Boolean, online: Boolean, loggedIn: Boolean, stoppedForMs: Long? = null): Boolean =
+    (foreground || playing || (stoppedForMs != null && stoppedForMs < STOPPED_LINGER_MS)) && online && loggedIn
 
 /** Espera antes del intento [attempt] (desde 0): 1, 2, 5, 10 y 30 s, y 30 s a partir de ahí. */
 fun backoffMs(attempt: Int): Long = RECONNECT_MS[attempt.coerceIn(0, RECONNECT_MS.size - 1)]

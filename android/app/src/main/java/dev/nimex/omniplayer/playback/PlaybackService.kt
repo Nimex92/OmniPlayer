@@ -194,7 +194,7 @@ class PlaybackService : MediaLibraryService() {
         progressTicker?.cancel()
         publishJob?.cancel()
         if (graph.devices.executor === remote) graph.devices.executor = null
-        graph.devices.setPlaying(false)
+        graph.devices.serviceStopped()
         session?.release()
         session = null
         player.removeListener(listener)

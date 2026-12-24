@@ -452,4 +452,19 @@ class DeviceLinkTest {
         assertFalse(flaky.rename("Coche"))
         assertTrue(flaky.rename("Coche"))
     }
+
+    @Test fun unaPausaNoCierraLaConexionMientrasVivaElServicio() {
+        val side = upgrade()
+        link.setPlaying(true)
+        side.awaitOpen()
+        assertEquals("hello", side.next().type())
+        // Pausado desde el PC: sigue en la lista para que un «reproducir» de allí suene aquí.
+        link.setPlaying(false)
+        Thread.sleep(500)
+        assertNull("sigue abierta", side.closes.poll())
+        assertEquals(LinkStatus.OPEN, link.state.value.status)
+        // Se cierra el servicio de reproducción: se acaba.
+        link.serviceStopped()
+        side.awaitClose()
+    }
 }
