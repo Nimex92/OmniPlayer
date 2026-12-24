@@ -213,6 +213,19 @@ class SessionRepository(
         }
     }
 
+    /** Nombre o foto nuevos de la cuenta con la sesión iniciada: se guardan y se emiten; el token no cambia. */
+    suspend fun updateUser(user: User) {
+        if (_state.value !is SessionState.LoggedIn) return
+        try {
+            store.updateUser(user)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: IOException) {
+            Log.e("SessionRepository", "No se puede guardar el perfil", e)
+        }
+        _state.value = SessionState.LoggedIn(user)
+    }
+
     /** El servidor ha dicho 401 con una sesión iniciada: pasa a Expired sin borrar datos locales. */
     fun onUnauthorized() {
         val current = _state.value as? SessionState.LoggedIn ?: return

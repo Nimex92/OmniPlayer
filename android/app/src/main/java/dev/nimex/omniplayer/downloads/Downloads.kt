@@ -43,7 +43,7 @@ interface DownloadControls {
     /** Progreso de todo lo marcado. */
     val progress: Flow<DownloadSummary>
     val useMobileData: Flow<Boolean>
-    suspend fun mark(key: String, title: String, coverTrackId: String?)
+    suspend fun mark(key: String, title: String, coverTrackId: String?, ownerName: String? = null)
     suspend fun unmark(key: String)
     suspend fun removeAll()
     suspend fun setUseMobileData(value: Boolean)
@@ -90,13 +90,13 @@ class Downloads(
      * Guarda la colección y sus canciones y encola la descarga. Si no se pueden pedir las canciones (sin red, error
      * del servidor) lanza la excepción y no se guarda nada.
      */
-    override suspend fun mark(key: String, title: String, coverTrackId: String?) {
+    override suspend fun mark(key: String, title: String, coverTrackId: String?, ownerName: String?) {
         mutex.withLock {
             if (!canWrite()) return
             val tracks = fetch(key)
             if (!canWrite()) return
             db.withTransaction {
-                db.collections().upsert(CollectionEntity(key, title, coverTrackId, clock()))
+                db.collections().upsert(CollectionEntity(key, title, coverTrackId, clock(), ownerName))
                 save(key, tracks)
             }
             // Al volver a marcar una colección que ha cambiado, lo que ya no está sobra.

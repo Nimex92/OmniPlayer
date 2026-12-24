@@ -104,7 +104,7 @@ class FakeOmniServer : Dispatcher() {
                 """{"items":[{"id":"pl1","name":"Para correr","trackCount":3,"durationMs":600000,
                    "coverTrackIds":["t9"],"createdAt":1,"updatedAt":1}]}""",
             )
-            path == "/me/playlists/pl1" -> json(
+            path == "/playlists/pl1" -> json(
                 """{"playlist":{"id":"pl1","name":"Para correr","trackCount":3,"durationMs":600000,"coverTrackIds":["t9"],
                    "createdAt":1,"updatedAt":1,"entries":[${
                     byIds("t9", "t5", "t2").mapIndexed { i, t -> """{"id":$i,"track":${trackJson(t)},"addedAt":1}""" }

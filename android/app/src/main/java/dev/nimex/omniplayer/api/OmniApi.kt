@@ -56,6 +56,10 @@ class OmniApi(
     @Serializable private class ArtistItemsEnv(val items: List<Artist>)
     @Serializable private class PlaylistItemsEnv(val items: List<Playlist>)
     @Serializable private class PlaylistEnv(val playlist: PlaylistDetail)
+    @Serializable private class PlaylistSummaryEnv(val playlist: Playlist)
+    @Serializable private class ProfileEnv(val profile: MyProfile)
+    @Serializable private class UserProfileEnv(val profile: UserProfile)
+    @Serializable private class TopArtistsEnv(val artists: List<TopArtist>)
     @Serializable private class UserEnv(val user: User)
     @Serializable private class LikesEnv(val trackIds: List<String> = emptyList())
     @Serializable private class AlbumEnv(val album: Album, val tracks: List<Track>)
@@ -89,7 +93,7 @@ class OmniApi(
     }
 
     override suspend fun playlists(): List<Playlist> = get("me/playlists", PlaylistItemsEnv.serializer()).items
-    override suspend fun playlist(id: String): PlaylistDetail = get("me/playlists/$id", PlaylistEnv.serializer()).playlist
+    override suspend fun playlist(id: String): PlaylistDetail = get("playlists/$id", PlaylistEnv.serializer()).playlist
 
     override suspend fun albums(offset: Int, limit: Int, sort: String): List<Album> = get(
         "albums",
@@ -108,6 +112,55 @@ class OmniApi(
     suspend fun track(id: String): Track = get("tracks/$id", Track.serializer())
     override suspend fun artistTop(id: String): List<Track> = get("artists/$id/top", TracksEnv.serializer()).tracks
     override suspend fun search(q: String): SearchResult = get("search", SearchResult.serializer(), query = mapOf("q" to q))
+
+    override suspend fun savedPlaylists(): List<Playlist> =
+        get("me/saved-playlists", PlaylistItemsEnv.serializer()).items
+
+    override suspend fun setPlaylistPublic(id: String, isPublic: Boolean): Playlist {
+        val body = buildJsonObject { put("isPublic", isPublic) }.toString().toRequestBody(jsonType)
+        val text = send(request("me/playlists", id).patch(body).build())
+        return withContext(io) { decode(PlaylistSummaryEnv.serializer(), text) }.playlist
+    }
+
+    override suspend fun savePlaylist(id: String) {
+        send(request("me/saved-playlists", id).put(ByteArray(0).toRequestBody(null)).build())
+    }
+
+    override suspend fun unsavePlaylist(id: String) {
+        send(request("me/saved-playlists", id).delete().build())
+    }
+
+    override suspend fun myProfile(): MyProfile = get("me/profile", ProfileEnv.serializer()).profile
+    override suspend fun userProfile(id: String): UserProfile = get("users/$id", UserProfileEnv.serializer()).profile
+
+    override suspend fun updateName(name: String): MyProfile {
+        val body = buildJsonObject { put("name", name) }.toString().toRequestBody(jsonType)
+        val text = send(request("me/profile").patch(body).build())
+        return withContext(io) { decode(ProfileEnv.serializer(), text) }.profile
+    }
+
+    override suspend fun uploadAvatar(bytes: ByteArray, mimeType: String): MyProfile {
+        val text = send(request("me/avatar").put(bytes.toRequestBody(mimeType.toMediaType())).build())
+        return withContext(io) { decode(ProfileEnv.serializer(), text) }.profile
+    }
+
+    override suspend fun removeAvatar(): MyProfile {
+        val text = send(request("me/avatar").delete().build())
+        return withContext(io) { decode(ProfileEnv.serializer(), text) }.profile
+    }
+
+    override suspend fun topArtists(): List<TopArtist> = get(
+        "me/top/artists",
+        TopArtistsEnv.serializer(),
+        query = mapOf("range" to "30d", "limit" to "10"),
+    ).artists
+
+    override suspend fun topTracks(): List<Track> = get(
+        "me/top/tracks",
+        TracksEnv.serializer(),
+        query = mapOf("range" to "30d", "limit" to "10"),
+    ).tracks
+
     suspend fun playback(): PlaybackState? = get("me/playback", PlaybackEnv.serializer()).playback
 
     suspend fun savePlayback(state: PlaybackState) {
@@ -145,6 +198,9 @@ class OmniApi(
         url("tracks", trackId, "stream").newBuilder().addQueryParameter("quality", quality).build()
 
     fun coverUrl(trackId: String): HttpUrl = url("tracks", trackId, "cover")
+
+    fun avatarUrl(userId: String, version: Long): HttpUrl =
+        url("users", userId, "avatar").newBuilder().addQueryParameter("v", version.toString()).build()
 
     // --- internos ---
 

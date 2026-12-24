@@ -6,6 +6,7 @@ import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.stringPreferencesKey
 import dev.nimex.omniplayer.api.User
@@ -24,6 +25,7 @@ class SessionStore(private val dataStore: DataStore<Preferences>, private val ci
         private val NAME = stringPreferencesKey("userName")
         private val ID = stringPreferencesKey("userId")
         private val ROLE = stringPreferencesKey("role")
+        private val AVATAR_VERSION = longPreferencesKey("avatarVersion")
         private val WIPE_PENDING = booleanPreferencesKey("wipePending")
         private val TOKEN = stringPreferencesKey("token") // cifrado, en Base64
     }
@@ -39,7 +41,7 @@ class SessionStore(private val dataStore: DataStore<Preferences>, private val ci
             }
         }
         val user = if (token != null && p[EMAIL] != null && p[ID] != null) {
-            User(p[ID]!!, p[EMAIL]!!, p[NAME] ?: "", p[ROLE] ?: "user")
+            User(p[ID]!!, p[EMAIL]!!, p[NAME] ?: "", p[ROLE] ?: "user", p[AVATAR_VERSION])
         } else null
         return StoredSession(server, token, user, p[EMAIL], p[ID], p[WIPE_PENDING] == true)
     }
@@ -52,7 +54,16 @@ class SessionStore(private val dataStore: DataStore<Preferences>, private val ci
             it[NAME] = user.name
             it[ID] = user.id
             it[ROLE] = user.role
+            if (user.avatarVersion != null) it[AVATAR_VERSION] = user.avatarVersion else it.remove(AVATAR_VERSION)
             it[TOKEN] = enc
+        }
+    }
+
+    /** Actualiza nombre y foto guardados (sin tocar el token ni el servidor). */
+    suspend fun updateUser(user: User) {
+        dataStore.edit {
+            it[NAME] = user.name
+            if (user.avatarVersion != null) it[AVATAR_VERSION] = user.avatarVersion else it.remove(AVATAR_VERSION)
         }
     }
 

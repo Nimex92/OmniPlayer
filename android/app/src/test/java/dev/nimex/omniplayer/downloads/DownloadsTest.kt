@@ -63,7 +63,7 @@ class FakeLibrary : Dispatcher() {
                 """{"album":{"id":"al1","title":"Disco","artist":"Artista","artistId":"ar1","trackCount":${album.size},
                    "durationMs":3000},"tracks":${tracks(album)}}""",
             )
-            path == "/api/v1/me/playlists/pl1" -> json(
+            path == "/api/v1/playlists/pl1" -> json(
                 """{"playlist":{"id":"pl1","name":"Lista","trackCount":${playlist.size},"durationMs":1,
                    "coverTrackIds":[],"createdAt":1,"updatedAt":1,"entries":[${
                     playlist.mapIndexed { i, id -> """{"id":$i,"track":${trackJson(id)},"addedAt":1}""" }

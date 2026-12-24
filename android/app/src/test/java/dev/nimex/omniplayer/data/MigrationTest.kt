@@ -25,9 +25,11 @@ class MigrationTest {
      * Crea la base de datos tal y como la dejaba la versión 1, con el esquema exportado (`schemas/.../1.json`): sus
      * tablas y la tabla de Room con el hash de la versión 1.
      */
-    private fun createVersion1(): SQLiteDatabase {
+    private fun createVersion1(): SQLiteDatabase = createVersion(1)
+
+    private fun createVersion(version: Int): SQLiteDatabase {
         val schema = Json.parseToJsonElement(
-            java.io.File("schemas/dev.nimex.omniplayer.data.OmniDatabase/1.json").readText(),
+            java.io.File("schemas/dev.nimex.omniplayer.data.OmniDatabase/$version.json").readText(),
         ).jsonObject.getValue("database").jsonObject
         val file = context.getDatabasePath(name).apply { parentFile?.mkdirs(); delete() }
         val db = SQLiteDatabase.openOrCreateDatabase(file, null)
@@ -37,7 +39,7 @@ class MigrationTest {
             db.execSQL(obj.getValue("createSql").jsonPrimitive.content.replace("\${TABLE_NAME}", table))
         }
         for (q in schema.getValue("setupQueries").jsonArray) db.execSQL(q.jsonPrimitive.content)
-        db.version = 1
+        db.version = version
         return db
     }
 
@@ -55,12 +57,32 @@ class MigrationTest {
         }
         // Al abrirla, Room migra y comprueba que el resultado coincide con las entidades de la versión 2.
         val db = Room.databaseBuilder(context, OmniDatabase::class.java, name)
-            .addMigrations(MIGRATION_1_2).allowMainThreadQueries().build()
+            .addMigrations(MIGRATION_1_2, MIGRATION_2_3).allowMainThreadQueries().build()
         runBlocking {
             assertEquals(listOf("album:al1"), db.collections().list().map { it.key })
             assertEquals(42L, db.files().byTrack("t1")?.bytes)
             db.pendingLikes().upsert(PendingLikeEntity("t1", liked = true))
             assertEquals(listOf(PendingLikeEntity("t1", true)), db.pendingLikes().all())
+        }
+        db.close()
+    }
+
+    @Test
+    fun de2a3ConservaLasColeccionesYAnadeElDueno() {
+        createVersion(2).apply {
+            insert("collections", null, ContentValues().apply {
+                put("key", "playlist:pl1"); put("title", "Lista"); put("addedAt", 5L)
+            })
+            close()
+        }
+        val db = Room.databaseBuilder(context, OmniDatabase::class.java, name)
+            .addMigrations(MIGRATION_2_3).allowMainThreadQueries().build()
+        runBlocking {
+            val rows = db.collections().list()
+            assertEquals(listOf("playlist:pl1"), rows.map { it.key })
+            assertEquals(null, rows.single().ownerName)
+            db.collections().upsert(CollectionEntity("playlist:pl2", "Otra", null, 6L, "Ana"))
+            assertEquals("Ana", db.collections().list().last().ownerName)
         }
         db.close()
     }

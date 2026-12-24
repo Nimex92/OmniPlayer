@@ -92,6 +92,22 @@ class SessionRepositoryTest {
         assertEquals("Ana", (again.state.value as SessionState.LoggedIn).user.name)
     }
 
+    @Test fun updateUserCambiaNombreYVersionEnElEstadoYLoGuardadoSinTocarElToken() = runTest {
+        enqueue(sessionJson)
+        val user = repo.login(serverUrl, "ana@x.org", "secreta-9").getOrThrow()
+        repo.updateUser(user.copy(name = "Ana María", avatarVersion = 12))
+        val st = (repo.state.value as SessionState.LoggedIn).user
+        assertEquals("Ana María", st.name)
+        assertEquals(12L, st.avatarVersion)
+        assertEquals("tok-123", repo.token())
+        val again = newRepo()
+        again.restore()
+        val back = (again.state.value as SessionState.LoggedIn).user
+        assertEquals("Ana María", back.name)
+        assertEquals(12L, back.avatarVersion)
+        assertEquals("tok-123", again.token())
+    }
+
     @Test fun loLoGuardadoNoContieneLaContrasena() = runTest {
         enqueue(sessionJson)
         repo.login(serverUrl, "ana@x.org", "secreta-9")

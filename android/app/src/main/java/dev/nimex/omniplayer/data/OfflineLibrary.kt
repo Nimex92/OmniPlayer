@@ -7,7 +7,7 @@ import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 
 /** Colección marcada para escuchar sin conexión, tal y como la enseñan las pantallas. */
-data class DownloadedCollection(val key: String, val title: String, val coverTrackId: String?)
+data class DownloadedCollection(val key: String, val title: String, val coverTrackId: String?, val ownerName: String? = null)
 
 /** Lo que hay en el móvil para escuchar sin conexión. */
 interface OfflineLibrary {
@@ -30,7 +30,7 @@ class RoomOfflineLibrary(private val db: OmniDatabase) : OfflineLibrary {
     private val json = Json { ignoreUnknownKeys = true; explicitNulls = false }
 
     override val collections: Flow<List<DownloadedCollection>> =
-        db.collections().all().map { list -> list.map { DownloadedCollection(it.key, it.title, it.coverTrackId) } }
+        db.collections().all().map { list -> list.map { DownloadedCollection(it.key, it.title, it.coverTrackId, it.ownerName) } }
 
     override val downloadedTracks: Flow<List<Track>> = db.tracks().downloadedTracks().map { it.map(::toTrack) }
 

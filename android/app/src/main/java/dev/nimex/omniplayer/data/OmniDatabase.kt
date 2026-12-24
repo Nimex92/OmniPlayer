@@ -19,7 +19,7 @@ import kotlinx.coroutines.withContext
         PlaybackSnapshotEntity::class,
         PendingLikeEntity::class,
     ],
-    version = 2,
+    version = 3,
     exportSchema = true,
 )
 abstract class OmniDatabase : RoomDatabase() {
@@ -33,7 +33,7 @@ abstract class OmniDatabase : RoomDatabase() {
     companion object {
         fun create(context: Context): OmniDatabase =
             Room.databaseBuilder(context.applicationContext, OmniDatabase::class.java, "omniplayer.db")
-                .addMigrations(MIGRATION_1_2)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
                 .build()
     }
 }
@@ -45,6 +45,13 @@ val MIGRATION_1_2 = object : Migration(1, 2) {
             "CREATE TABLE IF NOT EXISTS `pending_likes` (`trackId` TEXT NOT NULL, `liked` INTEGER NOT NULL, " +
                 "PRIMARY KEY(`trackId`))",
         )
+    }
+}
+
+/** 2 → 3: dueño de las listas guardadas de otras personas. */
+val MIGRATION_2_3 = object : Migration(2, 3) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE collections ADD COLUMN ownerName TEXT")
     }
 }
 

@@ -4,10 +4,13 @@ import dev.nimex.omniplayer.api.Album
 import dev.nimex.omniplayer.api.Artist
 import dev.nimex.omniplayer.api.BecauseYouListen
 import dev.nimex.omniplayer.api.LibraryApi
+import dev.nimex.omniplayer.api.MyProfile
 import dev.nimex.omniplayer.api.Playlist
 import dev.nimex.omniplayer.api.PlaylistDetail
 import dev.nimex.omniplayer.api.Recommendations
 import dev.nimex.omniplayer.api.SearchResult
+import dev.nimex.omniplayer.api.TopArtist
+import dev.nimex.omniplayer.api.UserProfile
 import dev.nimex.omniplayer.api.Track
 import dev.nimex.omniplayer.data.DownloadSummary
 import dev.nimex.omniplayer.data.DownloadedCollection
@@ -82,6 +85,24 @@ class FakeLibraryApi : LibraryApi {
     }
     override suspend fun artistTop(id: String): List<Track> { hit("artistTop:$id"); return emptyList() }
     override suspend fun search(q: String): SearchResult { hit("search:$q"); return searchResult }
+    override suspend fun savedPlaylists(): List<Playlist> { hit("savedPlaylists"); return emptyList() }
+    override suspend fun setPlaylistPublic(id: String, isPublic: Boolean): Playlist {
+        hit("setPlaylistPublic:$id:$isPublic")
+        return Playlist(id, "Lista", 0, 0, emptyList(), 1, 1, isPublic = isPublic)
+    }
+    override suspend fun savePlaylist(id: String) = hit("savePlaylist:$id")
+    override suspend fun unsavePlaylist(id: String) = hit("unsavePlaylist:$id")
+    override suspend fun myProfile(): MyProfile { hit("myProfile"); return MyProfile("u1", "Ana", "ana@x.org", null, 0, 0) }
+    override suspend fun userProfile(id: String): UserProfile { hit("userProfile:$id"); return UserProfile(id, "Ana", null, 0) }
+    override suspend fun updateName(name: String): MyProfile {
+        hit("updateName:$name"); return MyProfile("u1", name, "ana@x.org", null, 0, 0)
+    }
+    override suspend fun uploadAvatar(bytes: ByteArray, mimeType: String): MyProfile {
+        hit("uploadAvatar:$mimeType"); return MyProfile("u1", "Ana", "ana@x.org", 1, 0, 0)
+    }
+    override suspend fun removeAvatar(): MyProfile { hit("removeAvatar"); return MyProfile("u1", "Ana", "ana@x.org", null, 0, 0) }
+    override suspend fun topArtists(): List<TopArtist> { hit("topArtists"); return emptyList() }
+    override suspend fun topTracks(): List<Track> { hit("topTracks"); return emptyList() }
 }
 
 class FakeOffline : OfflineLibrary {
@@ -114,7 +135,7 @@ class FakeDownloads : DownloadControls {
     val summary = MutableStateFlow(DownloadSummary(0, 0, 0, 0))
     override val progress: Flow<DownloadSummary> = summary
     override val useMobileData: Flow<Boolean> = MutableStateFlow(false)
-    override suspend fun mark(key: String, title: String, coverTrackId: String?) {
+    override suspend fun mark(key: String, title: String, coverTrackId: String?, ownerName: String?) {
         if (failing) throw IOException("Sin red")
         marks += Triple(key, title, coverTrackId)
         marked.value = marked.value + key

@@ -17,6 +17,8 @@ data class CollectionEntity(
     val title: String,
     val coverTrackId: String?,
     val addedAt: Long,
+    /** Dueño de una lista guardada de otra persona; null en lo propio. */
+    val ownerName: String? = null,
 )
 
 @Entity(tableName = "collection_tracks", primaryKeys = ["collectionKey", "trackId"])

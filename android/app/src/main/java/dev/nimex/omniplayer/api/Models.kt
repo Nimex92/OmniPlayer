@@ -3,7 +3,35 @@ package dev.nimex.omniplayer.api
 import kotlinx.serialization.Serializable
 
 @Serializable
-data class User(val id: String, val email: String, val name: String, val role: String)
+data class User(val id: String, val email: String, val name: String, val role: String, val avatarVersion: Long? = null)
+
+@Serializable
+data class Person(val id: String, val name: String, val avatarVersion: Long? = null)
+
+@Serializable
+data class PlaylistOwner(val id: String, val name: String)
+
+@Serializable
+data class MyProfile(
+    val id: String,
+    val name: String,
+    val email: String,
+    val avatarVersion: Long? = null,
+    val publicPlaylistCount: Int,
+    val playsThisMonth: Int,
+)
+
+@Serializable
+data class UserProfile(
+    val id: String,
+    val name: String,
+    val avatarVersion: Long? = null,
+    val publicPlaylistCount: Int,
+    val playlists: List<Playlist> = emptyList(),
+)
+
+@Serializable
+data class TopArtist(val id: String, val name: String, val coverTrackId: String? = null, val plays: Int)
 
 @Serializable
 data class Session(val token: String, val user: User)
@@ -54,6 +82,9 @@ data class Playlist(
     val coverTrackIds: List<String>,
     val createdAt: Long,
     val updatedAt: Long,
+    val owner: PlaylistOwner? = null,
+    val isPublic: Boolean = false,
+    val saved: Boolean = false,
 )
 
 @Serializable
@@ -69,6 +100,9 @@ data class PlaylistDetail(
     val createdAt: Long,
     val updatedAt: Long,
     val entries: List<PlaylistEntry>,
+    val owner: PlaylistOwner? = null,
+    val isPublic: Boolean = false,
+    val saved: Boolean = false,
 )
 
 /** `trackIds` solo al guardar; `tracks` y `updatedAt` solo al leer. */
@@ -90,6 +124,8 @@ data class SearchResult(
     val artists: List<Artist> = emptyList(),
     val albums: List<Album> = emptyList(),
     val tracks: List<Track> = emptyList(),
+    val people: List<Person> = emptyList(),
+    val playlists: List<Playlist> = emptyList(),
 )
 
 @Serializable

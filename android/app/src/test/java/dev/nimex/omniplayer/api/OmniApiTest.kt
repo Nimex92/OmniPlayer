@@ -248,4 +248,102 @@ class OmniApiTest {
         job.cancelAndJoin()
         assertTrue(job.isCancelled)
     }
+
+    private val plJson = """{"id":"pl1","name":"L","trackCount":0,"durationMs":0,"coverTrackIds":[],"createdAt":1,"updatedAt":2,
+        "owner":{"id":"u2","name":"Ana"},"isPublic":true,"saved":true"""
+
+    @Test fun playlistPideLaRutaPublicaYLeeDuenoPublicaYGuardada() = runTest {
+        enqueue("""{"playlist":$plJson,"entries":[]}}""")
+        val p = api.playlist("pl1")
+        assertEquals("/api/v1/playlists/pl1", server.takeRequest().path)
+        assertEquals(PlaylistOwner("u2", "Ana"), p.owner)
+        assertTrue(p.isPublic)
+        assertTrue(p.saved)
+    }
+
+    @Test fun setPlaylistPublicHaceUnPatchConIsPublic() = runTest {
+        enqueue("""{"playlist":$plJson}}""")
+        val p = api.setPlaylistPublic("pl1", true)
+        val req = server.takeRequest()
+        assertEquals("PATCH", req.method)
+        assertEquals("/api/v1/me/playlists/pl1", req.path)
+        assertEquals("""{"isPublic":true}""", req.body.readUtf8())
+        assertEquals("pl1", p.id)
+    }
+
+    @Test fun guardarYQuitarListaUsanPutYDelete() = runTest {
+        server.enqueue(MockResponse().setResponseCode(204))
+        server.enqueue(MockResponse().setResponseCode(204))
+        api.savePlaylist("pl1")
+        api.unsavePlaylist("pl1")
+        val a = server.takeRequest(); val b = server.takeRequest()
+        assertEquals("PUT", a.method); assertEquals("/api/v1/me/saved-playlists/pl1", a.path)
+        assertEquals("DELETE", b.method); assertEquals("/api/v1/me/saved-playlists/pl1", b.path)
+    }
+
+    @Test fun savedPlaylistsLeeItems() = runTest {
+        enqueue("""{"items":[$plJson}]}""")
+        assertEquals(listOf("pl1"), api.savedPlaylists().map { it.id })
+        assertEquals("/api/v1/me/saved-playlists", server.takeRequest().path)
+    }
+
+    @Test fun uploadAvatarMandaLosBytesConSuTipo() = runTest {
+        enqueue("""{"profile":{"id":"u","name":"N","email":"a@b.c","avatarVersion":9,"publicPlaylistCount":1,"playsThisMonth":4}}""")
+        val bytes = byteArrayOf(1, 2, 3, 4)
+        val me = api.uploadAvatar(bytes, "image/png")
+        val req = server.takeRequest()
+        assertEquals("PUT", req.method)
+        assertEquals("/api/v1/me/avatar", req.path)
+        assertTrue(req.getHeader("Content-Type")!!.startsWith("image/png"))
+        assertEquals(bytes.toList(), req.body.readByteArray().toList())
+        assertEquals(9L, me.avatarVersion)
+    }
+
+    @Test fun removeAvatarYProfileYUpdateName() = runTest {
+        val prof = """{"profile":{"id":"u","name":"N","email":"a@b.c","publicPlaylistCount":1,"playsThisMonth":4}}"""
+        enqueue(prof); enqueue(prof); enqueue(prof)
+        assertNull(api.removeAvatar().avatarVersion)
+        assertEquals(4, api.myProfile().playsThisMonth)
+        api.updateName("Nuevo")
+        val a = server.takeRequest(); val b = server.takeRequest(); val c = server.takeRequest()
+        assertEquals("DELETE", a.method); assertEquals("/api/v1/me/avatar", a.path)
+        assertEquals("/api/v1/me/profile", b.path)
+        assertEquals("PATCH", c.method); assertEquals("""{"name":"Nuevo"}""", c.body.readUtf8())
+    }
+
+    @Test fun userProfileLeeListas() = runTest {
+        enqueue("""{"profile":{"id":"u2","name":"Ana","avatarVersion":3,"publicPlaylistCount":1,"playlists":[$plJson}]}}""")
+        val p = api.userProfile("u2")
+        assertEquals("/api/v1/users/u2", server.takeRequest().path)
+        assertEquals(3L, p.avatarVersion)
+        assertEquals(1, p.playlists.size)
+    }
+
+    @Test fun topArtistsYTopTracksUsan30dYLimite10() = runTest {
+        enqueue("""{"artists":[{"id":"a1","name":"A","albumCount":2,"trackCount":9,"coverTrackId":"t1","plays":7}]}""")
+        enqueue("""{"tracks":[$trackJson]}""")
+        assertEquals(TopArtist("a1", "A", "t1", 7), api.topArtists().single())
+        assertEquals(1, api.topTracks().size)
+        assertEquals("/api/v1/me/top/artists?range=30d&limit=10", server.takeRequest().path)
+        assertEquals("/api/v1/me/top/tracks?range=30d&limit=10", server.takeRequest().path)
+    }
+
+    @Test fun searchLeePersonasYListasYSinEllasSonVacias() = runTest {
+        enqueue("""{"artists":[],"albums":[],"tracks":[],"people":[{"id":"u2","name":"Ana","avatarVersion":2}],"playlists":[$plJson}]}""")
+        enqueue("""{"artists":[],"albums":[],"tracks":[]}""")
+        val r = api.search("a")
+        assertEquals(listOf(Person("u2", "Ana", 2)), r.people)
+        assertEquals(1, r.playlists.size)
+        val e = api.search("b")
+        assertTrue(e.people.isEmpty() && e.playlists.isEmpty())
+    }
+
+    @Test fun avatarUrlLlevaLaVersion() {
+        assertTrue(api.avatarUrl("u1", 5).toString().endsWith("/api/v1/users/u1/avatar?v=5"))
+    }
+
+    @Test fun meLeeAvatarVersion() = runTest {
+        enqueue("""{"user":{"id":"u","email":"a@b.c","name":"N","role":"user","avatarVersion":4}}""")
+        assertEquals(4L, api.me().avatarVersion)
+    }
 }

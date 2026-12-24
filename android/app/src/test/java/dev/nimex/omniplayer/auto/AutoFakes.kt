@@ -46,7 +46,7 @@ class AutoLibrary : Dispatcher() {
                 """{"items":[{"id":"pl1","name":"Para el coche","trackCount":2,"durationMs":1,"coverTrackIds":["t2"],
                    "createdAt":1,"updatedAt":1}]}""",
             )
-            "/api/v1/me/playlists/pl1" -> json(
+            "/api/v1/playlists/pl1" -> json(
                 """{"playlist":{"id":"pl1","name":"Para el coche","trackCount":2,"durationMs":1,"coverTrackIds":[],
                    "createdAt":1,"updatedAt":1,"entries":[${
                     listOf("t2", "t5").mapIndexed { i, id -> """{"id":$i,"track":${trackJson(id)},"addedAt":1}""" }

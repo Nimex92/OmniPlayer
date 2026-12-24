@@ -27,10 +27,13 @@ import dev.nimex.omniplayer.api.Album
 import dev.nimex.omniplayer.api.Artist
 import dev.nimex.omniplayer.api.BecauseYouListen
 import dev.nimex.omniplayer.api.LibraryApi
+import dev.nimex.omniplayer.api.MyProfile
 import dev.nimex.omniplayer.api.Playlist
 import dev.nimex.omniplayer.api.PlaylistDetail
 import dev.nimex.omniplayer.api.Recommendations
 import dev.nimex.omniplayer.api.SearchResult
+import dev.nimex.omniplayer.api.TopArtist
+import dev.nimex.omniplayer.api.UserProfile
 import dev.nimex.omniplayer.api.Track
 import dev.nimex.omniplayer.data.DownloadSummary
 import dev.nimex.omniplayer.data.DownloadedCollection
@@ -89,6 +92,17 @@ private class SampleLibrary : LibraryApi {
     override suspend fun artist(id: String) = artistOf(id) to albums.filter { it.artistId == id }
     override suspend fun artistTop(id: String) = tracks.filter { it.artistId == id }
     override suspend fun search(q: String) = SearchResult(tracks = tracks.filter { it.title.contains(q, true) })
+    override suspend fun savedPlaylists(): List<Playlist> = emptyList()
+    override suspend fun setPlaylistPublic(id: String, isPublic: Boolean): Playlist = throw IOException("no usada")
+    override suspend fun savePlaylist(id: String) = Unit
+    override suspend fun unsavePlaylist(id: String) = Unit
+    override suspend fun myProfile(): MyProfile = MyProfile("u1", "Ana", "ana@x.org", null, 0, 0)
+    override suspend fun userProfile(id: String): UserProfile = UserProfile(id, "Ana", null, 0)
+    override suspend fun updateName(name: String): MyProfile = MyProfile("u1", name, "ana@x.org", null, 0, 0)
+    override suspend fun uploadAvatar(bytes: ByteArray, mimeType: String): MyProfile = myProfile()
+    override suspend fun removeAvatar(): MyProfile = myProfile()
+    override suspend fun topArtists(): List<TopArtist> = emptyList()
+    override suspend fun topTracks(): List<Track> = emptyList()
 }
 
 /** Reproductor falso: apunta la cola y la «pone a sonar». */
