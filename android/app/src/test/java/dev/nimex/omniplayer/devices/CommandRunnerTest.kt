@@ -14,7 +14,7 @@ import org.junit.Test
 @OptIn(ExperimentalCoroutinesApi::class)
 class CommandRunnerTest {
     /** Apunta cada llamada; hace de reproductor del servicio. */
-    private class FakeTarget : RemotePlayer<List<String>> {
+    private class FakeTarget : RemotePlayer<List<String>>, CommandTarget {
         val calls = mutableListOf<String>()
         override var playWhenReady = false
 
@@ -44,6 +44,16 @@ class CommandRunnerTest {
         override fun restore(playback: PlaybackState, queue: List<String>) {
             calls += "restore($queue@${playback.positionMs})"
             onRestore()
+        }
+
+        override suspend fun fetchTracks(tracks: List<Track>, index: Int): Pair<List<String>, Int>? {
+            pending?.await()
+            return tracks.map { it.id }.takeIf { it.isNotEmpty() }?.let { it to index }
+        }
+
+        override fun playQueue(queue: List<String>, index: Int, shuffle: Boolean) {
+            calls += "playQueue($queue, $index, $shuffle)"
+            playWhenReady = true
         }
     }
 
@@ -172,6 +182,38 @@ class CommandRunnerTest {
         // El usuario pone otra cola en la app: vuelve a guardarse como siempre.
         ex.queueChanged()
         assertTrue(ex.maySave())
+    }
+
+    @Test fun ponerOtraColaLaCargaYSuena() {
+        val target = FakeTarget()
+        executor(target).run(RemoteCommand.PlayQueue(listOf(track("a"), track("b")), 1, true))
+        assertEquals(listOf("playQueue([a, b], 1, true)"), target.calls)
+    }
+
+    @Test fun unaColaQueTerminaDeCargarTardeNoSuena() {
+        // Otro dispositivo pasa a sonar mientras se resolvían las canciones.
+        val target = FakeTarget().apply { pending = CompletableDeferred() }
+        val ex = executor(target)
+        ex.run(RemoteCommand.PlayQueue(listOf(track("a")), 0, false))
+        ex.otherIsActive()
+        target.pending!!.complete(Unit)
+        assertEquals(emptyList<String>(), target.calls)
+
+        // El usuario pone otra cola en el móvil mientras tanto.
+        val local = FakeTarget().apply { pending = CompletableDeferred() }
+        val ex2 = executor(local)
+        ex2.run(RemoteCommand.PlayQueue(listOf(track("a")), 0, false))
+        ex2.queueChanged()
+        local.pending!!.complete(Unit)
+        assertEquals(emptyList<String>(), local.calls)
+
+        // Y una segunda orden de cola gana a la primera.
+        val twice = FakeTarget().apply { pending = CompletableDeferred() }
+        val ex3 = executor(twice)
+        ex3.run(RemoteCommand.PlayQueue(listOf(track("a")), 0, false))
+        ex3.run(RemoteCommand.PlayQueue(listOf(track("b")), 0, false))
+        twice.pending!!.complete(Unit)
+        assertEquals(listOf("playQueue([b], 0, false)"), twice.calls)
     }
 
     @Test fun sinNadaRemotoSeGuardaComoSiempre() {

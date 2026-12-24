@@ -6,6 +6,9 @@ const val DEAD_AFTER_MS = 40_000L
 /** Cada cuánto manda `progress` el que suena (solo si es el activo). */
 const val PROGRESS_EVERY_MS = 5_000L
 
+/** Una reclamación de ser el activo que el servidor no contesta deja de valer a los 5 s. */
+const val CLAIM_EXPIRY_MS = 5_000L
+
 /** Tras un cierre 4008 (demasiadas conexiones) se espera más. */
 const val FULL_WAIT_MS = 30_000L
 

@@ -419,21 +419,23 @@ class PlaybackService : MediaLibraryService() {
         }
 
         /** Igual que una cola puesta desde la app (`onSetMediaItems`): las canciones se resuelven aquí. */
-        override fun playTracks(tracks: List<Track>, index: Int, shuffle: Boolean) {
+        override suspend fun fetchTracks(tracks: List<Track>, index: Int): Pair<List<MediaItem>, Int>? {
             restoreGuard.queueChanged()
             pendingShuffleOrder = null
-            queueFromCar = false
+            if (!hasAccount()) return null
             val startId = tracks.getOrNull(index)?.id
-            scope.launch {
-                if (!hasAccount()) return@launch
-                val items = resolve(tracks.map { it.toRequestItem() })
-                if (items.isEmpty()) return@launch
-                val start = items.indexOfFirst { it.mediaId == startId }.coerceAtLeast(0)
-                player.shuffleModeEnabled = shuffle
-                player.setMediaItems(items, start, 0)
-                player.prepare()
-                player.play()
-            }
+            val items = resolve(tracks.map { it.toRequestItem() })
+            if (items.isEmpty() || !hasAccount()) return null
+            return items to items.indexOfFirst { it.mediaId == startId }.coerceAtLeast(0)
+        }
+
+        override fun playQueue(queue: List<MediaItem>, index: Int, shuffle: Boolean) {
+            pendingShuffleOrder = null
+            queueFromCar = false
+            player.shuffleModeEnabled = shuffle
+            player.setMediaItems(queue, index, 0)
+            player.prepare()
+            player.play()
         }
 
         override fun setShuffle(on: Boolean) {

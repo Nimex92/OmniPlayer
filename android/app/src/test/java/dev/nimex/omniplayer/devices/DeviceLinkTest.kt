@@ -89,6 +89,7 @@ class DeviceLinkTest {
     private lateinit var link: DeviceLink
     private val loggedIn = MutableStateFlow(true)
     private val executor = FakeExecutor()
+    @Volatile private var now = 1_000_000L
 
     @Before fun setUp() {
         server = MockWebServer().also { it.start() }
@@ -98,7 +99,7 @@ class DeviceLinkTest {
         identity = DeviceIdentity(store) { "Xiaomi 14T" }
         link = DeviceLink(
             http = OkHttpClient(), baseUrl = { server.url("/") }, token = { "tok" }, identity = identity,
-            connectivity = net, loggedIn = loggedIn, scope = scope, main = UnconfinedTestDispatcher(),
+            connectivity = net, loggedIn = loggedIn, scope = scope, clock = { now }, main = UnconfinedTestDispatcher(),
         )
         link.executor = executor
         link.start()
@@ -307,6 +308,44 @@ class DeviceLinkTest {
         until("activo") { link.state.value.here }
         assertEquals(before, executor.calls.size)
         assertNull(link.state.value.remote)
+    }
+
+    /** Mando con otro activo; devuelve cuántas veces se ha llamado ya a `otherIsActive`. */
+    private fun controllerThenClaim(side: ServerSide): Int {
+        side.send("""{"type":"devices","devices":[$other],"activeId":"3f1c2a9e-0000-4000-8000-000000000001","here":false}""")
+        until("mando") { "otherIsActive" in executor.calls }
+        val before = executor.calls.count { it == "otherIsActive" }
+        link.publish(pausedState.copy(playing = true))
+        assertEquals("state", side.next().type())
+        return before
+    }
+
+    @Test fun unErrorDelServidorAcabaLaReclamacion() {
+        val side = open()
+        val before = controllerThenClaim(side)
+        side.send("""{"type":"error","message":"Mensaje no válido."}""")
+        side.send("""{"type":"devices","devices":[$other],"activeId":"3f1c2a9e-0000-4000-8000-000000000001","here":false}""")
+        until("callado otra vez") { executor.calls.count { it == "otherIsActive" } == before + 1 }
+    }
+
+    @Test fun unaReclamacionSinRespuestaCaduca() {
+        val side = open()
+        val before = controllerThenClaim(side)
+        now += CLAIM_EXPIRY_MS + 1
+        side.send("""{"type":"devices","devices":[$other],"activeId":"3f1c2a9e-0000-4000-8000-000000000001","here":false}""")
+        until("callado otra vez") { executor.calls.count { it == "otherIsActive" } == before + 1 }
+        assertNotNull(link.state.value.remote)
+    }
+
+    @Test fun siendoYaElActivoPublicarNoReclama() {
+        val side = open()
+        side.send("""{"type":"devices","devices":[],"activeId":"$selfId","here":true}""")
+        until("activo") { link.state.value.here }
+        link.publish(pausedState.copy(playing = true))
+        assertEquals("state", side.next().type())
+        // Otro empieza a sonar: el servidor no manda nada a este antes, así que no hay nada viejo que ignorar.
+        side.send("""{"type":"devices","devices":[$other],"activeId":"3f1c2a9e-0000-4000-8000-000000000001","here":false}""")
+        until("callado") { "otherIsActive" in executor.calls }
     }
 
     @Test fun cambiarNombreLoManda() {

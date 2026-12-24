@@ -5,17 +5,21 @@ import dev.nimex.omniplayer.api.Track
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
-/** Lo que una orden de otro dispositivo puede hacer en el reproductor de este móvil. */
-interface CommandTarget {
+/** Las órdenes que se cumplen al momento, sin cargar nada. */
+interface PlayerControls {
     fun play()
     fun pause()
     fun next()
     fun previous()
     fun seekTo(ms: Long)
-    fun playTracks(tracks: List<Track>, index: Int, shuffle: Boolean)
     fun setShuffle(on: Boolean)
     fun setRepeat(mode: String)
     fun setVolume(value: Float)
+}
+
+/** Lo que una orden de otro dispositivo puede hacer en el reproductor de este móvil. */
+interface CommandTarget : PlayerControls {
+    fun playTracks(tracks: List<Track>, index: Int, shuffle: Boolean)
 }
 
 /** Ejecuta una orden de un mando (volumen recortado a 0–1; una cola vacía no se pone). */
@@ -36,7 +40,7 @@ fun runCommand(command: RemoteCommand, target: CommandTarget) {
 }
 
 /** El reproductor del servicio visto por [RemoteExecutor]. [Q] es la cola ya preparada (los `MediaItem`). */
-interface RemotePlayer<Q : Any> : CommandTarget {
+interface RemotePlayer<Q : Any> : PlayerControls {
     /** Suena o va a sonar. */
     val playWhenReady: Boolean
 
@@ -45,6 +49,12 @@ interface RemotePlayer<Q : Any> : CommandTarget {
 
     /** Pone esa cola en el reproductor, en pausa. */
     fun restore(playback: PlaybackState, queue: Q)
+
+    /** Prepara las canciones de un `playQueue` (puede tardar): la cola y dónde empieza; null si no queda ninguna. */
+    suspend fun fetchTracks(tracks: List<Track>, index: Int): Pair<Q, Int>?
+
+    /** Pone esa cola desde [index] y suena. */
+    fun playQueue(queue: Q, index: Int, shuffle: Boolean)
 }
 
 /**
@@ -77,9 +87,21 @@ class RemoteExecutor<Q : Any>(
         holding = false
     }
 
+    /** Las órdenes van al reproductor; poner otra cola, con la misma generación que un traspaso. */
+    private val target = object : CommandTarget, PlayerControls by player {
+        override fun playTracks(tracks: List<Track>, index: Int, shuffle: Boolean) {
+            val gen = ++generation
+            scope.launch {
+                val (queue, start) = player.fetchTracks(tracks, index) ?: return@launch
+                // Mientras se cargaba, otro pasó a sonar o el usuario puso otra cola aquí: no suena ni reclama nada.
+                if (gen != generation) return@launch
+                player.playQueue(queue, start, shuffle)
+            }
+        }
+    }
+
     override fun run(command: RemoteCommand) {
-        if (command is RemoteCommand.PlayQueue) generation++
-        runCommand(command, player)
+        runCommand(command, target)
     }
 
     override fun takeover(playback: PlaybackState?, play: Boolean) {
