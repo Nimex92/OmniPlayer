@@ -1,0 +1,94 @@
+import { spawn } from 'node:child_process';
+import { join } from 'node:path';
+import type { Candidate } from './pick.ts';
+
+/** Fallo de yt-dlp con un motivo legible (la última línea de error que dio). */
+export class YtdlpError extends Error {}
+
+export interface Ytdlp {
+  /** Los primeros resultados de YouTube para «artista - título». */
+  search(query: string, n?: number): Promise<Candidate[]>;
+  /** Descarga el audio de un vídeo en `dir` (como `<id>.<ext>`) y devuelve la ruta del archivo. */
+  download(videoId: string, dir: string, onProgress?: (percent: number) => void): Promise<string>;
+  /** `yt-dlp -U`: YouTube lo rompe a menudo. */
+  update(): Promise<void>;
+}
+
+const PROGRESS = /^descarga\s+([\d.]+)%/;
+
+function exec(bin: string, args: string[], timeoutMs: number, onLine?: (line: string) => void): Promise<string[]> {
+  return new Promise((resolve, reject) => {
+    const p = spawn(bin, args, { stdio: ['ignore', 'pipe', 'pipe'], timeout: timeoutMs, killSignal: 'SIGKILL' });
+    const lines: string[] = [];
+    let buf = '';
+    let err = '';
+    p.stdout.on('data', (d: Buffer) => {
+      buf += d.toString();
+      let i: number;
+      while ((i = buf.indexOf('\n')) >= 0) {
+        const line = buf.slice(0, i).trimEnd();
+        buf = buf.slice(i + 1);
+        if (!line) continue;
+        lines.push(line);
+        onLine?.(line);
+      }
+    });
+    p.stderr.on('data', (d: Buffer) => (err += d.toString()));
+    p.on('error', (e) => reject(new YtdlpError(`No se ha podido ejecutar yt-dlp: ${e.message}`)));
+    p.on('close', (code, signal) => {
+      if (buf.trim()) lines.push(buf.trim());
+      if (code === 0) return resolve(lines);
+      const last = err.trim().split('\n').filter((l) => l.startsWith('ERROR')).at(-1) ?? err.trim().split('\n').at(-1) ?? '';
+      reject(new YtdlpError(signal ? 'yt-dlp ha tardado demasiado.' : `yt-dlp ha fallado: ${last.replace(/^ERROR:\s*/, '').slice(0, 300)}`));
+    });
+  });
+}
+
+export function makeYtdlp(opts: { bin: string; timeoutMs?: number }): Ytdlp {
+  const { bin } = opts;
+  const timeoutMs = opts.timeoutMs ?? 5 * 60_000;
+  // YouTube necesita ejecutar JavaScript para dar los enlaces: se usa el propio Node del contenedor.
+  const common = ['--no-warnings', '--no-config', '--js-runtimes', 'node'];
+  return {
+    async search(query, n = 8) {
+      const lines = await exec(bin, [...common, '--flat-playlist', '--dump-json', '--', `ytsearch${n}:${query}`], 60_000);
+      const out: Candidate[] = [];
+      for (const l of lines) {
+        try {
+          const j = JSON.parse(l) as { id?: string; title?: string; channel?: string; uploader?: string; duration?: number | null };
+          if (j.id && j.title) out.push({ id: j.id, title: j.title, channel: j.channel ?? j.uploader ?? '', durationSec: typeof j.duration === 'number' ? j.duration : null });
+        } catch {
+          // línea que no es JSON: se ignora
+        }
+      }
+      return out;
+    },
+    async download(videoId, dir, onProgress) {
+      if (!/^[\w-]{1,64}$/.test(videoId) || videoId.startsWith('-')) throw new YtdlpError(`ID de vídeo no válido: ${videoId}`);
+      const lines = await exec(
+        bin,
+        [
+          ...common,
+          '--no-playlist',
+          '-f', 'bestaudio[ext=m4a]/bestaudio',
+          '--no-simulate', '--progress', '--newline',
+          '--progress-template', 'download:descarga %(progress._percent_str)s',
+          '--print', 'after_move:filepath',
+          '-o', join(dir, '%(id)s.%(ext)s'),
+          '--', `https://www.youtube.com/watch?v=${videoId}`,
+        ],
+        timeoutMs,
+        (line) => {
+          const m = PROGRESS.exec(line);
+          if (m) onProgress?.(Number(m[1]));
+        },
+      );
+      const file = lines.filter((l) => !PROGRESS.test(l)).at(-1);
+      if (!file) throw new YtdlpError('yt-dlp no ha dicho dónde dejó el archivo.');
+      return file;
+    },
+    async update() {
+      await exec(bin, ['-U'], 120_000);
+    },
+  };
+}
