@@ -75,8 +75,10 @@ entra con tu propia cuenta. Cada persona inicia sesión con la suya; la app guar
 desconocidas: Android Auto → Ajustes → tocar 10 veces «Versión» → menú ⋮ → «Ajustes de desarrollador» →
 activar «Fuentes desconocidas».
 
-**Sin conexión:** funcionan las canciones descargadas, la biblioteca y las listas ya sincronizadas, y las escuchas
-se guardan y se envían al servidor cuando vuelve la conexión. Lo que no está descargado necesita red.
+**Sin conexión:** solo suena lo descargado (canciones, álbumes, listas y Tus me gusta marcados para descargar), y la
+búsqueda busca dentro de eso. Las escuchas y los ♥ se guardan en el móvil y se envían al servidor cuando vuelve la
+conexión. Lo que no está descargado necesita red. Por defecto solo se descarga con wifi; en «Descargas y ajustes» se
+puede permitir también con datos.
 **Cerrar sesión borra las descargas** de ese móvil.
 
 **Clave de firma:** vive fuera del repositorio, en `~/Android/keystores/omniplayer.jks`, y su contraseña solo en
