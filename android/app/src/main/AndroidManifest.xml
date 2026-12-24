@@ -26,6 +26,11 @@
             </intent-filter>
         </activity>
 
+        <!-- Android Auto: el coche navega y busca en el árbol de PlaybackService. -->
+        <meta-data
+            android:name="com.google.android.gms.car.application"
+            android:resource="@xml/automotive_app_desc" />
+
         <!-- Reproductor en segundo plano: notificación, auriculares y Android Auto. -->
         <service
             android:name=".playback.PlaybackService"
@@ -34,6 +39,10 @@
             <intent-filter>
                 <action android:name="androidx.media3.session.MediaLibraryService" />
                 <action android:name="android.media.browse.MediaBrowserService" />
+            </intent-filter>
+            <!-- Búsqueda por voz desde el coche: llega a la sesión como onPlayFromSearch (ver AutoSearch). -->
+            <intent-filter>
+                <action android:name="android.media.action.MEDIA_PLAY_FROM_SEARCH" />
             </intent-filter>
         </service>
 

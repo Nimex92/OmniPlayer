@@ -10,7 +10,6 @@ import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
-import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
 import androidx.media3.common.Timeline
 import androidx.media3.common.util.UnstableApi
@@ -25,12 +24,18 @@ import androidx.media3.session.MediaSession
 import androidx.media3.session.SessionCommand
 import androidx.media3.session.SessionError
 import androidx.media3.session.SessionResult
+import com.google.common.collect.ImmutableList
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import com.google.common.util.concurrent.MoreExecutors
 import dev.nimex.omniplayer.AppGraph
 import dev.nimex.omniplayer.OmniApp
 import dev.nimex.omniplayer.api.PlaybackState
+import dev.nimex.omniplayer.auto.AutoSearch
+import dev.nimex.omniplayer.auto.BrowseException
+import dev.nimex.omniplayer.auto.BrowseTree
+import dev.nimex.omniplayer.auto.isCarPackage
+import dev.nimex.omniplayer.auto.playClient
 import dev.nimex.omniplayer.session.SessionState
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -49,12 +54,16 @@ import java.util.concurrent.Executors
 /**
  * Reproductor en segundo plano (notificación, pantalla de bloqueo, auriculares, Android Auto). La lógica vive en
  * [PlayReporter] (escuchas), [PlaybackSync] («seguir por donde iba») y [TrackSource] (de dónde suena cada canción);
- * aquí solo se conectan con ExoPlayer. El árbol de navegación para el coche lo añade la Tarea 9.
+ * aquí solo se conectan con ExoPlayer. El árbol que se navega desde Android Auto está en [BrowseTree] y su búsqueda
+ * en [AutoSearch].
  */
 @OptIn(UnstableApi::class)
 class PlaybackService : MediaLibraryService() {
-    /** Cliente con el que se registran las escuchas. La Tarea 9 lo cambia a "android-auto" con el coche conectado. */
-    var clientName: () -> String = { "android" }
+    /** ¿La cola la ha puesto el coche (Android Auto)? Sus escuchas se registran como "android-auto". */
+    private var queueFromCar = false
+
+    /** Cliente con el que se registran las escuchas. */
+    private fun clientName(): String = playClient(queueFromCar)
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private lateinit var graph: AppGraph
@@ -63,6 +72,14 @@ class PlaybackService : MediaLibraryService() {
     private var ticker: Job? = null
     private val accountWatch = AccountWatch()
     private val bitmapExecutor = Executors.newSingleThreadExecutor()
+
+    /** Con el servidor solo con la sesión iniciada; caducada, el coche ve lo descargado (como sin red). */
+    private val canUseServer = { graph.session.state.value is SessionState.LoggedIn }
+    private val browseTree by lazy { BrowseTree(graph.api, graph.db, graph.connectivity, canUseServer) }
+    private val autoSearch by lazy { AutoSearch(graph.api, graph.db, graph.connectivity, canUseServer) }
+
+    /** Últimos resultados de búsqueda del coche (`onSearch` y luego `onGetSearchResult`). */
+    private var lastSearch: Pair<String, List<MediaItem>>? = null
 
     /**
      * Orden aleatorio guardado de una cola que se está reanudando desde los auriculares o el coche: la sesión pone
@@ -295,7 +312,59 @@ class PlaybackService : MediaLibraryService() {
         }
     }.toMutableList()
 
-    /** Callback mínimo: solo la raíz. La Tarea 9 añade el árbol (`onGetChildren`, búsqueda…). */
+    // --- Android Auto ---
+
+    private fun isCar(session: MediaSession, controller: MediaSession.ControllerInfo) =
+        isCarPackage(controller.packageName) ||
+            session.isAutomotiveController(controller) ||
+            session.isAutoCompanionController(controller)
+
+    /** ¿Hay cuenta? Sin ella el coche no ve nada (nunca lo de otra cuenta). */
+    private suspend fun carHasAccount(): Boolean {
+        graph.session.restore()
+        return graph.hasAccount()
+    }
+
+    private fun <V : Any> carError(e: BrowseException): LibraryResult<V> =
+        LibraryResult.ofError<V>(SessionError(e.code, e.message ?: "No se ha podido cargar."))
+
+    private fun <V : Any> noAccount(): LibraryResult<V> = LibraryResult.ofError<V>(
+        SessionError(SessionError.ERROR_SESSION_AUTHENTICATION_EXPIRED, NO_ACCOUNT_MESSAGE),
+    )
+
+    /**
+     * Cola de un elemento del coche: una canción de una carpeta (la carpeta entera desde ella), una carpeta o un
+     * álbum de la búsqueda (entero) o una búsqueda por voz. Null si es un elemento de la propia app (con la
+     * canción dentro o solo con su id), que se resuelve como siempre.
+     */
+    private suspend fun carQueue(item: MediaItem): Pair<List<MediaItem>, Int>? {
+        val query = item.requestMetadata.searchQuery
+        val queue = when {
+            query != null && item.mediaId.isEmpty() ->
+                autoSearch.queueForVoice(query)
+                    ?: throw BrowseException("No he encontrado nada para «$query».", SessionError.ERROR_BAD_VALUE)
+            item.localConfiguration != null || item.track() != null -> return null
+            else -> browseTree.queueFor(item.mediaId) ?: return null
+        }
+        val tracks = queue.tracks.map { it.toRequestItem() }
+        return resolve(tracks) to queue.startIndex
+    }
+
+    /** Lo que pide un controlador, con los elementos del coche ya convertidos en canciones. */
+    private suspend fun expand(items: List<MediaItem>): MutableList<MediaItem> {
+        val out = mutableListOf<MediaItem>()
+        for (item in items) {
+            val car = carQueue(item)
+            when {
+                car == null -> out += resolve(listOf(item))
+                // Añadir una canción de una carpeta a la cola: solo esa canción.
+                item.mediaId.contains('#') -> car.first.getOrNull(car.second)?.let { out += it }
+                else -> out += car.first
+            }
+        }
+        return out
+    }
+
     private inner class LibraryCallback : MediaLibrarySession.Callback {
         /** La propia app puede pedir además «cargar lo que sonaba al abrir». */
         override fun onConnect(
@@ -328,23 +397,66 @@ class PlaybackService : MediaLibraryService() {
             }
         }
 
+        /** La raíz siempre se da (sin cuenta, el coche ve el aviso al abrirla). */
         override fun onGetLibraryRoot(
             session: MediaLibrarySession,
             browser: MediaSession.ControllerInfo,
             params: LibraryParams?,
-        ): ListenableFuture<LibraryResult<MediaItem>> {
-            val root = MediaItem.Builder()
-                .setMediaId(ROOT_ID)
-                .setMediaMetadata(
-                    MediaMetadata.Builder()
-                        .setTitle("OmniPlayer")
-                        .setIsBrowsable(true)
-                        .setIsPlayable(false)
-                        .setMediaType(MediaMetadata.MEDIA_TYPE_FOLDER_MIXED)
-                        .build(),
-                )
-                .build()
-            return Futures.immediateFuture(LibraryResult.ofItem(root, params))
+        ): ListenableFuture<LibraryResult<MediaItem>> = scope.future {
+            LibraryResult.ofItem(browseTree.root(), params)
+        }
+
+        override fun onGetChildren(
+            session: MediaLibrarySession,
+            browser: MediaSession.ControllerInfo,
+            parentId: String,
+            page: Int,
+            pageSize: Int,
+            params: LibraryParams?,
+        ): ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> = scope.future {
+            if (!carHasAccount()) return@future noAccount()
+            try {
+                LibraryResult.ofItemList(browseTree.children(parentId, page, pageSize), params)
+            } catch (e: BrowseException) {
+                carError(e)
+            }
+        }
+
+        override fun onSearch(
+            session: MediaLibrarySession,
+            browser: MediaSession.ControllerInfo,
+            query: String,
+            params: LibraryParams?,
+        ): ListenableFuture<LibraryResult<Void>> = scope.future {
+            if (!carHasAccount()) return@future noAccount()
+            try {
+                val results = autoSearch.search(query)
+                lastSearch = query to results
+                session.notifySearchResultChanged(browser, query, results.size, params)
+                LibraryResult.ofVoid()
+            } catch (e: BrowseException) {
+                carError(e)
+            }
+        }
+
+        override fun onGetSearchResult(
+            session: MediaLibrarySession,
+            browser: MediaSession.ControllerInfo,
+            query: String,
+            page: Int,
+            pageSize: Int,
+            params: LibraryParams?,
+        ): ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> = scope.future {
+            if (!carHasAccount()) return@future noAccount()
+            try {
+                val results = lastSearch?.takeIf { it.first == query }?.second ?: autoSearch.search(query)
+                val size = pageSize.coerceIn(1, BrowseTree.MAX_ITEMS)
+                val start = page.toLong().coerceAtLeast(0) * size
+                val slice = if (start >= results.size) emptyList() else results.drop(start.toInt()).take(size)
+                LibraryResult.ofItemList(slice, params)
+            } catch (e: BrowseException) {
+                carError(e)
+            }
         }
 
         override fun onAddMediaItems(
@@ -355,7 +467,49 @@ class PlaybackService : MediaLibraryService() {
             // Cola nueva desde un controlador: lo pendiente de reanudar o restaurar ya no vale.
             restoreGuard.queueChanged()
             pendingShuffleOrder = null
-            resolve(mediaItems)
+            if (!carHasAccount()) return@future resolve(mediaItems.filter { carlessItem(it) })
+            try {
+                expand(mediaItems)
+            } catch (e: BrowseException) {
+                mediaSession.sendError(controller, SessionError(e.code, e.message ?: "No se ha podido cargar."))
+                throw e
+            }
+        }
+
+        /**
+         * Poner una cola nueva. Del coche llega un solo elemento (una canción de una carpeta, una carpeta, un álbum de
+         * la búsqueda o una búsqueda por voz): se pone la colección entera empezando por lo elegido. De la app, las
+         * canciones tal cual con su índice.
+         */
+        override fun onSetMediaItems(
+            mediaSession: MediaSession,
+            controller: MediaSession.ControllerInfo,
+            mediaItems: MutableList<MediaItem>,
+            startIndex: Int,
+            startPositionMs: Long,
+        ): ListenableFuture<MediaSession.MediaItemsWithStartPosition> = scope.future {
+            restoreGuard.queueChanged()
+            pendingShuffleOrder = null
+            queueFromCar = isCar(mediaSession, controller)
+            val account = carHasAccount()
+            try {
+                val car = if (account && mediaItems.size == 1) carQueue(mediaItems[0]) else null
+                if (car != null) {
+                    if (car.first.isEmpty()) throw BrowseException("No se puede reproducir.", SessionError.ERROR_IO)
+                    return@future MediaSession.MediaItemsWithStartPosition(
+                        car.first,
+                        car.second.coerceIn(0, car.first.lastIndex),
+                        C.TIME_UNSET,
+                    )
+                }
+                val items = if (account) expand(mediaItems) else resolve(mediaItems.filter { carlessItem(it) })
+                val index = if (startIndex == C.INDEX_UNSET) 0 else startIndex.coerceIn(0, maxOf(items.lastIndex, 0))
+                val position = if (startIndex == C.INDEX_UNSET) C.TIME_UNSET else startPositionMs
+                MediaSession.MediaItemsWithStartPosition(items, index, position)
+            } catch (e: BrowseException) {
+                mediaSession.sendError(controller, SessionError(e.code, e.message ?: "No se ha podido cargar."))
+                throw e
+            }
         }
 
         /** Play desde los auriculares o el coche sin abrir la app: lo más reciente entre lo local y el servidor. */
@@ -363,6 +517,7 @@ class PlaybackService : MediaLibraryService() {
             mediaSession: MediaSession,
             controller: MediaSession.ControllerInfo,
         ): ListenableFuture<MediaSession.MediaItemsWithStartPosition> = scope.future {
+            queueFromCar = isCar(mediaSession, controller)
             graph.session.restore()
             // Por si el vigilante de la cuenta aún no ha visto la sesión recién cargada.
             accountWatch.prime(graph.session.state.value, serverKey())
@@ -381,8 +536,12 @@ class PlaybackService : MediaLibraryService() {
         }
     }
 
+    /** Sin cuenta solo valen las canciones que manda la propia app (con la canción dentro), nunca ids del coche. */
+    private fun carlessItem(item: MediaItem) = item.localConfiguration != null || item.track() != null
+
     companion object {
-        const val ROOT_ID = "root"
+        const val ROOT_ID = BrowseTree.ROOT
+        const val NO_ACCOUNT_MESSAGE = "Abre OmniPlayer en el móvil para iniciar sesión"
 
         /** Orden de la interfaz al abrir la app: cargar lo que sonaba si no suena nada. */
         const val CMD_RESTORE_ON_OPEN = "dev.nimex.omniplayer.RESTORE_ON_OPEN"
