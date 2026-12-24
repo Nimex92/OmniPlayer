@@ -184,6 +184,40 @@ class BrowseTreeTest {
         assertEquals(listOf("m4", "m2"), tree.queueFor("home#m2")!!.tracks.map { it.id })
     }
 
+    @Test fun loQueLlegaTrasCambiarDeCuentaNoSeApunta() = runBlocking {
+        // Mientras se pide el mix cambia la cuenta: lo que llega después no vale para la nueva.
+        library.onMix = { tree.forget() }
+        tree.children("home")
+        library.onMix = null
+        library.mix = listOf("m3", "m2")
+        assertEquals(listOf("m3", "m2"), tree.queueFor("home#m2")!!.tracks.map { it.id })
+    }
+
+    @Test fun loCaducadoSeQuitaAlApuntar() = runBlocking {
+        tree.children("likes")
+        tree.children("playlist:pl1")
+        assertEquals(2, tree.shownCount())
+        now += BrowseTree.SHOWN_TTL_MS + 1
+        tree.children("album:al1")
+        assertEquals(1, tree.shownCount())
+    }
+
+    @Test fun soloLaAppElCocheYElSistemaVenLaBiblioteca() {
+        val own = "dev.nimex.omniplayer"
+        fun can(pkg: String, car: Boolean = false, system: Boolean = false, mcc: Boolean = false) =
+            canBrowseLibrary(pkg, own, car, system, mcc)
+        assertTrue(can(own))
+        assertTrue(can("com.google.android.projection.gearhead"))
+        assertTrue(can("com.example.coche", car = true))
+        assertTrue(can("com.android.systemui"))
+        assertTrue(can("android", system = true))
+        assertTrue(can("com.example.sistema", mcc = true))
+        assertTrue(can("com.google.android.googlequicksearchbox"))
+        assertFalse(can("com.example.otra"))
+        assertFalse(can("com.android.bluetooth"))
+        assertFalse(can("android.media.session.MediaController"))
+    }
+
     @Test fun unaRespuestaNoValidaEsUnErrorConMensaje() = runBlocking {
         library.body = "{\"tracks\": 3}"
         val e = error { tree.children("likes") }

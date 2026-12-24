@@ -10,6 +10,9 @@ import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import okhttp3.mockwebserver.RecordedRequest
+import okhttp3.mockwebserver.SocketPolicy
+import org.junit.Assert.assertTrue
+import java.util.concurrent.TimeUnit
 import okio.Buffer
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
@@ -127,6 +130,48 @@ class CoverProviderTest {
     @Test fun unaPortadaQueNoExisteNoSeGuarda() {
         notFound(CoverProvider.uriFor("t2")!!)
         assertFalse(File(dir, "t2").exists())
+    }
+
+    @Test fun dosPortadasALaVezNoSeEsperan() {
+        val firstAsked = java.util.concurrent.CountDownLatch(1)
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse = when (request.requestUrl!!.encodedPath) {
+                // La primera llega muy despacio (5 bytes, uno cada 400 ms).
+                "/api/v1/tracks/lenta/cover" -> {
+                    firstAsked.countDown()
+                    MockResponse().setBody(Buffer().write(image)).throttleBody(1, 400, TimeUnit.MILLISECONDS)
+                }
+                "/api/v1/tracks/rapida/cover" -> MockResponse().setBody(Buffer().write(image))
+                else -> MockResponse().setResponseCode(404)
+            }
+        }
+        var slowDone = 0L
+        val slow = Thread {
+            cache.fetch("lenta")
+            slowDone = System.nanoTime()
+        }.apply { start() }
+        assertTrue(firstAsked.await(5, TimeUnit.SECONDS))
+        Thread.sleep(300) // la lenta ya está copiando el cuerpo
+        cache.fetch("rapida")
+        val fastDone = System.nanoTime()
+        slow.join(10_000)
+        assertTrue("La rápida ha esperado a la lenta", fastDone < slowDone)
+        assertEquals(setOf("lenta", "rapida"), dir.list()!!.toSet())
+    }
+
+    @Test fun unaDescargaFallidaNoDejaTemporales() {
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse = MockResponse()
+                .setBody(Buffer().write(ByteArray(64 * 1024)))
+                .setSocketPolicy(SocketPolicy.DISCONNECT_DURING_RESPONSE_BODY)
+        }
+        try {
+            cache.fetch("t1")
+            fail("Se esperaba un error")
+        } catch (_: java.io.IOException) {
+        }
+        notFound(CoverProvider.uriFor("t2")!!)
+        assertEquals(emptyList<String>(), dir.list()!!.toList())
     }
 
     @Test fun laCacheTieneUnTope() {

@@ -14,6 +14,7 @@ import okhttp3.Request
 import java.io.File
 import java.io.FileNotFoundException
 import java.io.IOException
+import java.util.concurrent.TimeUnit
 
 /**
  * Portadas para las listas de Android Auto, que las carga en su propio proceso (solo admite `content://`). Se piden
@@ -30,6 +31,9 @@ class CoverCache(
 ) {
     private val lock = Any()
 
+    /** Una portada no puede tener al coche esperando más de [FETCH_TIMEOUT_S] segundos. */
+    private val fetchClient = client.newBuilder().callTimeout(FETCH_TIMEOUT_S, TimeUnit.SECONDS).build()
+
     /** La portada ya guardada de [trackId], o null. */
     fun cached(trackId: String): File? = synchronized(lock) {
         if (!canRead()) return null
@@ -45,24 +49,32 @@ class CoverCache(
         } catch (e: IOException) {
             throw FileNotFoundException("Sin servidor")
         }
-        client.newCall(Request.Builder().url(url).get().build()).execute().use { response ->
-            if (!response.isSuccessful) throw FileNotFoundException("Portada no disponible (${response.code})")
-            val body = response.body ?: throw FileNotFoundException("Portada vacía")
-            synchronized(lock) {
-                dir.mkdirs()
-                val tmp = File(dir, "$trackId.part")
+        // La descarga va fuera del candado (a un temporal propio): varias portadas a la vez no se esperan entre sí y
+        // cerrar sesión ([clear]) no espera a ninguna.
+        dir.mkdirs()
+        val tmp = File.createTempFile("descarga-", PART, dir)
+        try {
+            fetchClient.newCall(Request.Builder().url(url).get().build()).execute().use { response ->
+                if (!response.isSuccessful) throw FileNotFoundException("Portada no disponible (${response.code})")
+                val body = response.body ?: throw FileNotFoundException("Portada vacía")
                 tmp.outputStream().use { out -> body.byteStream().use { it.copyTo(out) } }
+            }
+            synchronized(lock) {
                 // Mientras se descargaba se ha podido cerrar sesión: no se guarda nada.
-                if (!canRead()) {
-                    tmp.delete()
-                    throw FileNotFoundException("Sin sesión")
-                }
+                if (!canRead()) throw FileNotFoundException("Sin sesión")
                 val file = File(dir, trackId)
                 if (!tmp.renameTo(file)) throw IOException("No se puede guardar la portada")
                 trim(keep = file)
                 return file
             }
+        } finally {
+            tmp.delete()
         }
+    }
+
+    private companion object {
+        const val PART = ".part"
+        const val FETCH_TIMEOUT_S = 20L
     }
 
     /** Borra todas las portadas guardadas (al cerrar sesión). */
@@ -73,7 +85,8 @@ class CoverCache(
 
     /** Si se pasa de [maxBytes], borra las más antiguas. */
     private fun trim(keep: File) {
-        val files = dir.listFiles()?.filter { it.isFile } ?: return
+        // Las descargas a medias no cuentan (ni se borran aquí).
+        val files = dir.listFiles()?.filter { it.isFile && !it.name.endsWith(PART) } ?: return
         var total = files.sumOf { it.length() }
         for (f in files.sortedBy { it.lastModified() }) {
             if (total <= maxBytes) break

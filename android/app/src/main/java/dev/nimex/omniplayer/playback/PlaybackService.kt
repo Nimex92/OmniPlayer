@@ -1,6 +1,9 @@
 package dev.nimex.omniplayer.playback
 
+import android.Manifest
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Process
 import android.os.Bundle
 import android.net.Uri
 import android.os.Build
@@ -35,6 +38,7 @@ import dev.nimex.omniplayer.auto.AutoSearch
 import dev.nimex.omniplayer.auto.BrowseException
 import dev.nimex.omniplayer.auto.BrowseTree
 import dev.nimex.omniplayer.auto.CoverProvider
+import dev.nimex.omniplayer.auto.canBrowseLibrary
 import dev.nimex.omniplayer.auto.isCarPackage
 import dev.nimex.omniplayer.auto.playClient
 import dev.nimex.omniplayer.session.SessionState
@@ -423,6 +427,8 @@ class PlaybackService : MediaLibraryService() {
             params: LibraryParams?,
         ): ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> = scope.future {
             if (!carHasAccount()) return@future noAccount()
+            // Sin acceso a la biblioteca: la raíz existe (para conectarse) pero está vacía.
+            if (!canBrowse(session, browser)) return@future LibraryResult.ofItemList(emptyList(), params)
             try {
                 val items = browseTree.children(parentId, page, pageSize)
                 grantCovers(session, browser)
@@ -439,6 +445,9 @@ class PlaybackService : MediaLibraryService() {
             params: LibraryParams?,
         ): ListenableFuture<LibraryResult<Void>> = scope.future {
             if (!carHasAccount()) return@future noAccount()
+            if (!canBrowse(session, browser)) {
+                return@future LibraryResult.ofError(SessionError(SessionError.ERROR_PERMISSION_DENIED, NO_LIBRARY))
+            }
             try {
                 val results = autoSearch.search(query)
                 lastSearch = query to results
@@ -458,6 +467,7 @@ class PlaybackService : MediaLibraryService() {
             params: LibraryParams?,
         ): ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> = scope.future {
             if (!carHasAccount()) return@future noAccount()
+            if (!canBrowse(session, browser)) return@future LibraryResult.ofItemList(emptyList(), params)
             try {
                 val results = lastSearch?.takeIf { it.first == query }?.second ?: autoSearch.search(query)
                 val size = pageSize.coerceIn(1, BrowseTree.MAX_ITEMS)
@@ -479,8 +489,7 @@ class PlaybackService : MediaLibraryService() {
             restoreGuard.queueChanged()
             pendingShuffleOrder = null
             try {
-                if (!carHasAccount()) return@future resolve(withoutAccount(mediaItems))
-                expand(mediaItems)
+                queueItems(mediaSession, controller, mediaItems)
             } catch (e: BrowseException) {
                 mediaSession.sendError(controller, SessionError(e.code, e.message ?: "No se ha podido cargar."))
                 throw e
@@ -503,8 +512,9 @@ class PlaybackService : MediaLibraryService() {
             pendingShuffleOrder = null
             queueFromCar = isCar(mediaSession, controller)
             val account = carHasAccount()
+            val library = canBrowse(mediaSession, controller)
             try {
-                val car = if (account && mediaItems.size == 1) carQueue(mediaItems[0]) else null
+                val car = if (account && library && mediaItems.size == 1) carQueue(mediaItems[0]) else null
                 if (car != null) {
                     if (car.first.isEmpty()) throw BrowseException("No se puede reproducir.", SessionError.ERROR_IO)
                     return@future MediaSession.MediaItemsWithStartPosition(
@@ -513,7 +523,7 @@ class PlaybackService : MediaLibraryService() {
                         C.TIME_UNSET,
                     )
                 }
-                val items = if (account) expand(mediaItems) else resolve(withoutAccount(mediaItems))
+                val items = queueItems(mediaSession, controller, mediaItems)
                 val index = if (startIndex == C.INDEX_UNSET) 0 else startIndex.coerceIn(0, maxOf(items.lastIndex, 0))
                 val position = if (startIndex == C.INDEX_UNSET) C.TIME_UNSET else startPositionMs
                 MediaSession.MediaItemsWithStartPosition(items, index, position)
@@ -561,6 +571,38 @@ class PlaybackService : MediaLibraryService() {
         return ok
     }
 
+    /**
+     * Lo que pide un controlador para la cola. Sin cuenta, solo canciones de la app. Un controlador sin acceso a la
+     * biblioteca ([canBrowse]) no puede usar ids del árbol ni la búsqueda por voz: sus elementos se resuelven como
+     * siempre (id de canción).
+     */
+    private suspend fun queueItems(
+        session: MediaSession,
+        controller: MediaSession.ControllerInfo,
+        items: List<MediaItem>,
+    ): MutableList<MediaItem> = when {
+        !carHasAccount() -> resolve(withoutAccount(items))
+        !canBrowse(session, controller) -> resolve(items.filter { it.requestMetadata.searchQuery == null })
+        else -> expand(items)
+    }
+
+    /**
+     * ¿Puede [controller] ver la biblioteca (navegar y buscar)? Solo la propia app, el coche y el sistema; el resto
+     * (otras apps, mandos Bluetooth) solo tiene los controles de reproducción.
+     */
+    private fun canBrowse(session: MediaSession, controller: MediaSession.ControllerInfo): Boolean =
+        canBrowseLibrary(
+            packageName = controller.packageName,
+            ownPackage = packageName,
+            carController = isCar(session, controller),
+            systemController = session.isMediaNotificationController(controller) ||
+                controller.uid == Process.SYSTEM_UID,
+            mediaContentControl = packageManager.checkPermission(
+                Manifest.permission.MEDIA_CONTENT_CONTROL,
+                controller.packageName,
+            ) == PackageManager.PERMISSION_GRANTED,
+        )
+
     /** Android Auto carga las portadas de las listas en su proceso: se le deja leer las de `CoverProvider`. */
     private fun grantCovers(session: MediaSession, controller: MediaSession.ControllerInfo) {
         if (!isCar(session, controller) || controller.packageName == packageName) return
@@ -580,6 +622,7 @@ class PlaybackService : MediaLibraryService() {
     companion object {
         const val ROOT_ID = BrowseTree.ROOT
         const val NO_ACCOUNT_MESSAGE = "Abre OmniPlayer en el móvil para iniciar sesión"
+        private const val NO_LIBRARY = "Esta app no tiene acceso a la biblioteca de OmniPlayer."
 
         /** Orden de la interfaz al abrir la app: cargar lo que sonaba si no suena nada. */
         const val CMD_RESTORE_ON_OPEN = "dev.nimex.omniplayer.RESTORE_ON_OPEN"

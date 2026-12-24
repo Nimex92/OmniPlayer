@@ -16,6 +16,9 @@ class AutoLibrary : Dispatcher() {
     @Volatile var mix = listOf("m1", "m2")
     @Volatile var body: String? = null
 
+    /** Se llama al pedir el mix (para simular algo que pasa mientras llega la respuesta). */
+    @Volatile var onMix: (() -> Unit)? = null
+
     fun trackJson(id: String, album: String = "al1") =
         """{"id":"$id","title":"Canción $id","artist":"Linkin Park","album":"Disco","albumId":"$album",
            "artistId":"ar1","trackNo":1,"discNo":1,"durationMs":1000,"hasCover":true}"""
@@ -36,7 +39,7 @@ class AutoLibrary : Dispatcher() {
         body?.let { return json(it) }
         val url = request.requestUrl!!
         return when (url.encodedPath) {
-            "/api/v1/me/mix" -> json("""{"tracks":${tracks(mix)}}""")
+            "/api/v1/me/mix" -> onMix?.invoke().let { _ -> json("""{"tracks":${tracks(mix)}}""") }
             "/api/v1/me/recent" -> json("""{"albums":[${albumJson("al2")}]}""")
             "/api/v1/me/likes/tracks" -> json("""{"tracks":${tracks(listOf("t3", "t1"))}}""")
             "/api/v1/me/playlists" -> json(

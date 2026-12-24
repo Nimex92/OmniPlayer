@@ -39,6 +39,30 @@ fun isCarPackage(packageName: String): Boolean = packageName == ANDROID_AUTO_PAC
 
 const val ANDROID_AUTO_PACKAGE = "com.google.android.projection.gearhead"
 
+/** Interfaz del sistema (controles multimedia de la barra y la pantalla de bloqueo). */
+const val SYSTEM_UI_PACKAGE = "com.android.systemui"
+
+/** App de Google (Asistente: «pon … en OmniPlayer»). */
+const val GOOGLE_APP_PACKAGE = "com.google.android.googlequicksearchbox"
+
+/**
+ * ¿Puede un controlador ver la biblioteca (navegar, buscar, poner carpetas o buscar por voz)? Solo la propia app, el
+ * coche (Android Auto o Automotive), el sistema (la notificación, SystemUI, el uid del sistema o quien tenga
+ * `MEDIA_CONTENT_CONTROL`) y el Asistente de Google. Los demás (otras apps, auriculares y Bluetooth) siguen teniendo
+ * play, pausa, saltar y reanudar, pero no ven nada de la biblioteca de la cuenta.
+ */
+fun canBrowseLibrary(
+    packageName: String,
+    ownPackage: String,
+    carController: Boolean,
+    systemController: Boolean,
+    mediaContentControl: Boolean,
+): Boolean =
+    packageName == ownPackage ||
+        carController || isCarPackage(packageName) ||
+        systemController || packageName == SYSTEM_UI_PACKAGE || mediaContentControl ||
+        packageName == GOOGLE_APP_PACKAGE
+
 /**
  * Árbol que se navega desde Android Auto. Ids:
  * - Carpetas: `root`, `home` (Tu mix y álbumes recientes), `likes`, `playlists`, `playlist:<id>`, `downloaded`,
@@ -65,13 +89,33 @@ class BrowseTree(
      */
     private val shown = HashMap<String, Pair<Long, List<Track>>>()
 
-    /** Olvida lo enseñado (al cambiar de cuenta). */
-    fun forget() = synchronized(shown) { shown.clear() }
+    /**
+     * Sube con cada [forget]: una carpeta que se estaba pidiendo cuando cambió la cuenta no se apunta (si no, la cuenta
+     * nueva podría poner en cola el mix de la anterior).
+     */
+    private var generation = 0L
 
-    private fun remember(folder: String, tracks: List<Track>): List<Track> {
-        synchronized(shown) { shown[folder] = clock() to tracks }
+    /** Olvida lo enseñado (al cambiar de cuenta). */
+    fun forget() = synchronized(shown) {
+        generation++
+        shown.clear()
+    }
+
+    private fun generation(): Long = synchronized(shown) { generation }
+
+    /** Apunta lo enseñado de [folder] si la cuenta no ha cambiado desde [since]; de paso quita lo caducado. */
+    private fun remember(folder: String, tracks: List<Track>, since: Long): List<Track> {
+        synchronized(shown) {
+            if (since != generation) return tracks
+            val now = clock()
+            shown.entries.removeAll { now - it.value.first > SHOWN_TTL_MS }
+            shown[folder] = now to tracks
+        }
         return tracks
     }
+
+    /** Número de carpetas apuntadas (para las pruebas). */
+    internal fun shownCount(): Int = synchronized(shown) { shown.size }
 
     private fun recalled(folder: String): List<Track>? = synchronized(shown) {
         val (at, tracks) = shown[folder] ?: return null
@@ -99,7 +143,12 @@ class BrowseTree(
         return all.drop(start.toInt()).take(size)
     }
 
-    private suspend fun allChildren(parentId: String): List<MediaItem> = when {
+    private suspend fun allChildren(parentId: String): List<MediaItem> {
+        val since = generation()
+        return allChildren(parentId, since)
+    }
+
+    private suspend fun allChildren(parentId: String, since: Long): List<MediaItem> = when {
         parentId == ROOT -> if (online()) {
             listOf(
                 folder(HOME, "Inicio"),
@@ -116,7 +165,7 @@ class BrowseTree(
             requireOnline()
             val mix = remote { api.mix() }
             val recent = remote { api.recentAlbums() }
-            songs(HOME, remember(HOME, mix)) + recent.map(::albumFolder)
+            songs(HOME, remember(HOME, mix, since)) + recent.map(::albumFolder)
         }
         parentId == PLAYLISTS -> {
             requireOnline()
@@ -149,7 +198,7 @@ class BrowseTree(
                     )
                 }
         }
-        else -> songs(parentId, remember(parentId, collectionTracks(parentId) ?: throw unknown()))
+        else -> songs(parentId, remember(parentId, collectionTracks(parentId) ?: throw unknown(), since))
     }
 
     /**
