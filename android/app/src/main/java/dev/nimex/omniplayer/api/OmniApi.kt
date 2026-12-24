@@ -1,12 +1,16 @@
 package dev.nimex.omniplayer.api
 
 import dev.nimex.omniplayer.BuildConfig
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
@@ -25,8 +29,9 @@ import kotlin.coroutines.resumeWithException
 @OptIn(ExperimentalSerializationApi::class)
 class OmniApi(
     private val baseUrl: HttpUrl,
-    private val client: OkHttpClient,
+    private val http: OkHttpClient,
     private val token: () -> String?,
+    private val io: CoroutineDispatcher = Dispatchers.IO,
 ) {
     private val json = Json {
         ignoreUnknownKeys = true
@@ -155,7 +160,7 @@ class OmniApi(
         query: Map<String, String> = emptyMap(),
     ): T {
         val text = send(request(path, query = query).get().build())
-        return decode(ser, text)
+        return withContext(io) { decode(ser, text) }
     }
 
     private suspend fun <T> post(
@@ -164,7 +169,7 @@ class OmniApi(
         ser: kotlinx.serialization.KSerializer<T>,
     ): T {
         val text = send(request(path).post(body.toString().toRequestBody(jsonType)).build())
-        return decode(ser, text)
+        return withContext(io) { decode(ser, text) }
     }
 
     private fun <T> decode(ser: kotlinx.serialization.KSerializer<T>, text: String): T = try {
@@ -174,12 +179,17 @@ class OmniApi(
     }
 
     private suspend fun send(request: Request): String {
-        val response = client.newCall(request).await()
+        val response = http.newCall(request).await()
+        // La lectura del cuerpo es E/S bloqueante: nunca en el hilo del llamador (puede ser el principal).
+        return withContext(io) { readBody(response) }
+    }
+
+    private fun readBody(response: Response): String {
         response.use {
             val text = it.body?.string().orEmpty()
             if (it.isSuccessful) return text
             val msg = runCatching {
-                json.parseToJsonElement(text).jsonObject["error"]?.jsonPrimitive?.content
+                json.parseToJsonElement(text).jsonObject["error"]?.jsonPrimitive?.contentOrNull
             }.getOrNull()
             if (it.code == 401) throw UnauthorizedException(msg ?: "Sesión no válida")
             throw ApiException(it.code, msg ?: "Error del servidor (${it.code})")
@@ -194,7 +204,7 @@ class OmniApi(
             }
 
             override fun onResponse(call: Call, response: Response) {
-                cont.resume(response)
+                cont.resume(response) { response.close() }
             }
         })
     }

@@ -1,6 +1,9 @@
 package dev.nimex.omniplayer.api
 
 import dev.nimex.omniplayer.BuildConfig
+import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.boolean
@@ -211,5 +214,38 @@ class OmniApiTest {
     @Test fun errorDeRedSigueSiendoIOException() = runTest {
         server.shutdown()
         try { api.mix(); fail() } catch (e: java.io.IOException) { /* esperado */ }
+    }
+
+    @Test fun elCuerpoSeLeeFueraDelHiloDelLlamador() {
+        val seen = java.util.concurrent.atomic.AtomicReference<String>()
+        val callerPool = java.util.concurrent.Executors.newSingleThreadExecutor { Thread(it, "llamador") }
+        val ioPool = java.util.concurrent.Executors.newSingleThreadExecutor { Thread(it, "lectura-io") }
+        val interceptor = okhttp3.Interceptor { chain ->
+            val r = chain.proceed(chain.request())
+            r.newBuilder().body(object : okhttp3.ResponseBody() {
+                override fun contentType() = r.body!!.contentType()
+                override fun contentLength() = r.body!!.contentLength()
+                override fun source(): okio.BufferedSource {
+                    seen.set(Thread.currentThread().name)
+                    return r.body!!.source()
+                }
+            }).build()
+        }
+        val a = OmniApi(server.url("/"), OkHttpClient.Builder().addInterceptor(interceptor).build(), { null },
+            ioPool.asCoroutineDispatcher())
+        enqueue("""{"tracks":[]}""")
+        try {
+            kotlinx.coroutines.runBlocking(callerPool.asCoroutineDispatcher()) { a.mix() }
+            assertTrue(seen.get(), seen.get().startsWith("lectura-io"))
+        } finally { callerPool.shutdown(); ioPool.shutdown() }
+    }
+
+    @Test fun cancelarAntesDeLaRespuestaNoLanzaNiFuga() = runTest {
+        server.enqueue(MockResponse().setBodyDelay(300, java.util.concurrent.TimeUnit.MILLISECONDS)
+            .setHeader("Content-Type", "application/json").setBody("""{"tracks":[]}"""))
+        val job = launch(kotlinx.coroutines.Dispatchers.Default) { api.mix() }
+        server.takeRequest()
+        job.cancelAndJoin()
+        assertTrue(job.isCancelled)
     }
 }
