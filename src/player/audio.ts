@@ -35,22 +35,27 @@ function audio(): HTMLAudioElement {
   el.volume = state().volume;
   el.muted = state().muted;
 
-  el.addEventListener('playing', () => {
+  // Mientras suena en otro dispositivo, el reproductor es un espejo de aquel: lo que pase en este <audio> no cuenta.
+  const listen = (type: keyof HTMLMediaElementEventMap, fn: () => void) =>
+    el!.addEventListener(type, () => {
+      if (!state().remote) fn();
+    });
+  listen('playing', () => {
     state().patch({ isPlaying: true });
     startPlay();
     prefetchNext();
   });
-  el.addEventListener('pause', () => state().patch({ isPlaying: false }));
-  el.addEventListener('loadedmetadata', () => {
+  listen('pause', () => state().patch({ isPlaying: false }));
+  listen('loadedmetadata', () => {
     if (Number.isFinite(el!.duration)) state().patch({ durationMs: el!.duration * 1000 });
   });
-  el.addEventListener('timeupdate', onTime);
+  listen('timeupdate', onTime);
   // En iOS solo se puede seguir sin gesto del usuario si la siguiente se asigna aquí mismo.
-  el.addEventListener('ended', () => {
+  listen('ended', () => {
     finishPlay(true);
     state().onEnded();
   });
-  el.addEventListener('error', onError);
+  listen('error', () => void onError());
   window.addEventListener('pagehide', () => finishPlay(false));
   setupMediaSession();
   return el;

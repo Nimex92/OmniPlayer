@@ -20,7 +20,8 @@ const current = (s: PlayerState) => snapshot(s.queue, s.positionMs, deviceLabel(
  */
 async function save(keepalive = false) {
   const s = usePlayer.getState();
-  if (!s.isPlaying && !dirty) return;
+  // Haciendo de mando, lo que se ve es lo del que suena: guardarlo es cosa suya.
+  if (s.remote || (!s.isPlaying && !dirty)) return;
   const body = current(s);
   if (!body) return;
   dirty = false;
@@ -34,7 +35,7 @@ async function save(keepalive = false) {
 
 /** Trae lo guardado y lo pone en pausa si es distinto de lo de aquí y aquí no está sonando nada. */
 async function load() {
-  if (usePlayer.getState().isPlaying) return;
+  if (usePlayer.getState().isPlaying || usePlayer.getState().remote) return;
   let playback: Playback | null;
   try {
     ({ playback } = await api<{ playback: Playback | null }>('/me/playback'));
@@ -42,10 +43,27 @@ async function load() {
     return;
   }
   const s = usePlayer.getState();
-  if (!playback || s.isPlaying || dirty || !isDifferent(s.queue, s.positionMs, playback)) return;
+  if (!playback || s.isPlaying || s.remote || dirty || !isDifferent(s.queue, s.positionMs, playback)) return;
   restoring = true;
   try {
     s.restore(playback);
+  } finally {
+    restoring = false;
+  }
+}
+
+/** Vuelve a mirar lo guardado (al perder la conexión con el que sonaba). */
+export const reloadPlayback = (): Promise<void> => load();
+
+/**
+ * Pone lo que llega de otro dispositivo (`ended`, `takeover`) sin marcarlo como cambio de aquí: así no se guarda en
+ * `/me/playback` y no pisa lo que el que sonaba suba después (un móvil que siguió sin red, por ejemplo).
+ */
+export function restoreQuietly(pb: Playback): void {
+  restoring = true;
+  try {
+    usePlayer.getState().restore(pb);
+    dirty = false;
   } finally {
     restoring = false;
   }
@@ -73,7 +91,8 @@ export function useResume() {
       pending = setTimeout(() => void save(), 800);
     };
     const unsubscribe = usePlayer.subscribe((s, prev) => {
-      if (restoring) return;
+      // Entrar o salir del modo mando tampoco es un cambio de aquí.
+      if (restoring || s.remote || prev.remote) return;
       const changed = s.current?.id !== prev.current?.id || s.isPlaying !== prev.isPlaying || s.queue?.shuffle !== prev.queue?.shuffle || s.queue?.repeat !== prev.queue?.repeat;
       // En pausa, mover la barra también cuenta (sonando, la posición cambia sola y ya se guarda cada 15 s).
       const seeked = !s.isPlaying && Math.abs(s.positionMs - prev.positionMs) > 1500;

@@ -1,7 +1,9 @@
 import { create } from 'zustand';
 import type { Playback, Track } from '../api/types.ts';
+import type { Command, RemoteState } from '../api/devices.ts';
 import { createQueue, currentTrack, cycleRepeat, manualNext, next as nextInQueue, prev as prevInQueue, toggleShuffle, type Queue } from './queue.ts';
 import { engine } from './audio.ts';
+import { playQueueCommand, remoteQueue } from './remote.ts';
 
 export type Quality = 'auto' | 'original' | 'light';
 const QUALITY_KEY = 'op.quality';
@@ -18,6 +20,21 @@ const readVolume = (): number => {
   return Number.isFinite(v) && v >= 0 && v <= 1 && localStorage.getItem(VOLUME_KEY) !== null ? v : 1;
 };
 const readMuted = () => typeof localStorage !== 'undefined' && localStorage.getItem(MUTED_KEY) === '1';
+
+/** Por dónde salen las órdenes al que suena (lo pone `devices.ts` al conectar). */
+let sendCommand: ((c: Command) => void) | null = null;
+export function setCommandSender(fn: ((c: Command) => void) | null): void {
+  sendCommand = fn;
+}
+const command = (c: Command) => sendCommand?.(c);
+const NEXT_REPEAT = { off: 'all', all: 'one', one: 'off' } as const;
+
+/** El dispositivo que suena cuando no es esta pestaña (`otherTab`: otra pestaña de este mismo equipo). */
+export interface RemoteDevice {
+  deviceId: string;
+  name: string;
+  otherTab: boolean;
+}
 
 /** «Reproduciendo desde la lista X», con enlace a ella. */
 export interface PlaySource {
@@ -59,6 +76,17 @@ export interface PlayerState {
   restore: (pb: Playback) => void;
   /** Vacía el reproductor (al cambiar de cuenta). */
   clear: () => void;
+  /**
+   * Suena en otro dispositivo (o en otra pestaña): mientras está puesto, el reproductor es un espejo de ese y los
+   * controles mandan órdenes en vez de tocar el audio de aquí.
+   */
+  remote: RemoteDevice | null;
+  /** Pasa a mando: para y descarga el audio de aquí. */
+  enterRemote: (r: RemoteDevice) => void;
+  /** Espeja el estado del que suena (sin guardar nada en `localStorage`). */
+  applyRemote: (s: RemoteState) => void;
+  /** Deja de ser mando: quita el espejo y vuelve al volumen guardado. */
+  leaveRemote: () => void;
 }
 
 export const usePlayer = create<PlayerState>((set, get) => {
@@ -69,6 +97,10 @@ export const usePlayer = create<PlayerState>((set, get) => {
     if (track) engine.load(track, get().quality, autoplay);
     else engine.stop();
   };
+
+  /** Último volumen distinto de 0 del que suena (para quitarle el silencio desde aquí). */
+  let lastRemoteVolume = 1;
+  const remote = () => get().remote;
 
   return {
     queue: null,
@@ -82,20 +114,28 @@ export const usePlayer = create<PlayerState>((set, get) => {
     expanded: false,
     notice: null,
     source: null,
+    remote: null,
 
     playList: (tracks, startIndex = 0, opts = {}) => {
       if (!tracks.length) return;
+      if (remote()) return command(playQueueCommand(tracks, startIndex, !!opts.shuffle));
       set({ source: opts.source ?? null });
       go(createQueue(tracks, startIndex, { shuffle: opts.shuffle }));
     },
-    toggle: () => (get().isPlaying ? engine.pause() : engine.play()),
+    toggle: () => {
+      if (remote()) return command({ kind: get().isPlaying ? 'pause' : 'play' });
+      if (get().isPlaying) engine.pause();
+      else engine.play();
+    },
     next: () => {
+      if (remote()) return command({ kind: 'next' });
       const q = get().queue;
       if (!q) return;
       engine.finishPlay(false);
       go(manualNext(q));
     },
     prev: () => {
+      if (remote()) return command({ kind: 'prev' });
       const q = get().queue;
       if (!q) return;
       const p = prevInQueue(q, engine.positionMs());
@@ -103,13 +143,17 @@ export const usePlayer = create<PlayerState>((set, get) => {
       engine.finishPlay(false);
       go(p);
     },
-    seek: (ms) => engine.seek(ms),
+    seek: (ms) => (remote() ? command({ kind: 'seek', positionMs: Math.max(0, Math.round(ms)) }) : engine.seek(ms)),
     setQuality: (quality) => {
       localStorage.setItem(QUALITY_KEY, quality);
       set({ quality }); // se aplica desde la siguiente canción, sin cortar la actual
     },
     setVolume: (v) => {
       const volume = Math.min(1, Math.max(0, v));
+      if (remote()) {
+        set({ volume, muted: volume === 0 });
+        return command({ kind: 'volume', value: volume });
+      }
       localStorage.setItem(VOLUME_KEY, String(volume));
       // Subir el volumen quita el silencio, como en cualquier reproductor.
       const muted = volume > 0 ? false : get().muted;
@@ -118,16 +162,19 @@ export const usePlayer = create<PlayerState>((set, get) => {
       engine.setVolume(volume, muted);
     },
     toggleMute: () => {
+      if (remote()) return command({ kind: 'volume', value: get().volume > 0 ? 0 : lastRemoteVolume });
       const muted = !get().muted;
       localStorage.setItem(MUTED_KEY, muted ? '1' : '0');
       set({ muted });
       engine.setVolume(get().volume, muted);
     },
     toggleShuffle: () => {
+      if (remote()) return command({ kind: 'shuffle', on: !get().queue?.shuffle });
       const q = get().queue;
       if (q) set({ queue: toggleShuffle(q) });
     },
     cycleRepeat: () => {
+      if (remote()) return command({ kind: 'repeat', mode: NEXT_REPEAT[get().queue?.repeat ?? 'off'] });
       const q = get().queue;
       if (q) set({ queue: cycleRepeat(q) });
     },
@@ -144,6 +191,24 @@ export const usePlayer = create<PlayerState>((set, get) => {
     clear: () => {
       engine.stop();
       set({ source: null, queue: null, current: null, isPlaying: false, positionMs: 0, durationMs: 0, expanded: false });
+    },
+    enterRemote: (r) => {
+      if (remote()) return set({ remote: r });
+      // Lo de aquí deja de verse: hasta que llegue el estado del que suena, el reproductor queda vacío.
+      set({ remote: r, source: null, queue: null, current: null, isPlaying: false, positionMs: 0, durationMs: 0 });
+      engine.stop();
+    },
+    applyRemote: (s) => {
+      if (!remote()) return;
+      if (s.volume > 0) lastRemoteVolume = s.volume;
+      set({ queue: remoteQueue(s), current: s.track, isPlaying: s.playing, positionMs: s.positionMs, durationMs: s.track?.durationMs ?? 0, volume: s.volume, muted: s.volume === 0 });
+    },
+    leaveRemote: () => {
+      if (!remote()) return;
+      const volume = readVolume();
+      const muted = readMuted();
+      set({ remote: null, source: null, queue: null, current: null, isPlaying: false, positionMs: 0, durationMs: 0, volume, muted });
+      engine.setVolume(volume, muted);
     },
     onEnded: () => {
       const q = get().queue;

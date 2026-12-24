@@ -10,6 +10,7 @@ import { DownloadNotice } from '../library/DownloadNotice.tsx';
 import { CreatePlaylistButton, LibraryList } from '../library/LibraryList.tsx';
 import { Toaster } from './Toast.tsx';
 import { useResume } from '../player/resume.ts';
+import { useDeviceLink } from '../player/devices.ts';
 
 const MOBILE_NAV = [
   { to: '/', label: 'Inicio', icon: House, end: true },
@@ -28,6 +29,7 @@ export function Layout() {
   const scroller = useRef<HTMLDivElement>(null);
   const { pathname } = useLocation();
   useResume();
+  useDeviceLink();
 
   // Al cambiar de página, arriba del todo (el panel de escritorio tiene su propio scroll).
   useEffect(() => {
