@@ -39,16 +39,9 @@ test('desde otra sesión se cambia la canción que suena aquí', async ({ browse
   await play(b, 'Meteora', 'Numb');
   await expect(player(a)).toContainText('Numb');
   await expect.poll(async () => srcPath((await audio(a))?.src)).not.toBe(before);
-  await expect.poll(async () => (await audio(a))?.paused).toBe(false);
+  const numb = srcPath((await audio(a))?.src);
   const quiet = await audio(b);
   expect(!quiet?.src || quiet.paused).toBe(true);
-  // Las canciones de prueba duran 2 s: se pausa desde el mando para que la que suena no cambie sola.
-  await player(b).getByRole('button', { name: 'Pausar' }).click();
-  await expect.poll(async () => (await audio(a))?.paused).toBe(true);
-  // El mando ya ve lo que ha publicado `a` (y el servidor lo tiene para el traspaso).
-  await expect(player(b)).toContainText('Numb');
-  await expect(player(b).getByRole('button', { name: 'Reproducir' })).toBeVisible();
-  const numb = srcPath((await audio(a))?.src);
 
   // Pasar la música a `b`.
   await openDevices(b);

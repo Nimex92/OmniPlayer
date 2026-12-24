@@ -106,9 +106,12 @@ function onPlayerChange(s: PlayerState, prev: PlayerState): void {
   syncProgress();
   // Entrar o salir del modo mando no es un cambio de aquí (el espejo lo pinta el que suena).
   if (s.remote || prev.remote) return;
-  const changed =
-    s.queue !== prev.queue || s.current?.id !== prev.current?.id || s.isPlaying !== prev.isPlaying || s.volume !== prev.volume || s.muted !== prev.muted || Math.abs(s.positionMs - prev.positionMs) > SEEK_MS;
-  if (!changed || !(activeHere() || s.isPlaying)) return;
+  // Cola, canción y sonar/pausa se publican al momento: un traspaso (o un `ended`) que llegue justo después tiene que
+  // partir de esto, no de lo anterior. Volumen y posición, que cambian a ráfagas, esperan un poco.
+  const discrete = s.queue !== prev.queue || s.current?.id !== prev.current?.id || s.isPlaying !== prev.isPlaying;
+  const gradual = s.volume !== prev.volume || s.muted !== prev.muted || Math.abs(s.positionMs - prev.positionMs) > SEEK_MS;
+  if (!(discrete || gradual) || !(activeHere() || s.isPlaying)) return;
+  if (discrete) return publishNow();
   if (publishTimer) clearTimeout(publishTimer);
   publishTimer = setTimeout(() => {
     publishTimer = null;
@@ -164,6 +167,8 @@ export function handleServerMessage(msg: ServerMessage, sendFn: (m: ClientMessag
       const activeId = msg.activeId;
       // Mando: suena otro equipo, u otra pestaña de este. Si aquí sonaba algo, se calla (enterRemote para el audio).
       if (activeId && !(activeId === selfId && msg.here)) {
+        // Lo que esta pestaña iba a publicar sale antes de pasar a mando (después ya no se publica nada).
+        if (publishTimer && !player().remote) publishNow();
         const name = msg.devices.find((d) => d.id === activeId)?.name ?? '';
         player().enterRemote({ deviceId: activeId, name, otherTab: activeId === selfId });
       } else if (player().remote) {

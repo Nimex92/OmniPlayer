@@ -232,6 +232,46 @@ describe('el reproductor sabe si suena aquí o en otro dispositivo', () => {
     expect(last?.state).toMatchObject({ trackIds: ['t1', 't2', 't3'], index: 1, playing: false });
   });
 
+  it('un cambio de canción se publica al momento: el traspaso que llega justo después parte de ahí', () => {
+    beActive();
+    usePlayer.getState().playList(tres, 0);
+    sent = [];
+    // Un mando pone otra cola y, sin esperar nada, se pasa la música a otro dispositivo.
+    receive({ type: 'command', command: { kind: 'playQueue', tracks: [track('n1')], index: 0, shuffle: false } });
+    expect(statesSent().at(-1)?.state).toMatchObject({ trackIds: ['n1'], index: 0 });
+    beRemote();
+    expect(statesSent().at(-1)?.state).toMatchObject({ trackIds: ['n1'] });
+  });
+
+  it('un cambio de canción justo antes de un ended también ya se ha publicado', () => {
+    beActive();
+    usePlayer.getState().playList(tres, 0);
+    sent = [];
+    usePlayer.getState().next();
+    expect(statesSent().at(-1)?.state).toMatchObject({ trackIds: ['t1', 't2', 't3'], index: 1 });
+  });
+
+  it('sonar y pausar enseguida publica primero que suena (y así pasa a ser el activo)', () => {
+    receive({ type: 'devices', devices: [self(), otro], activeId: null, here: false });
+    usePlayer.getState().playList(tres, 0);
+    sent = [];
+    usePlayer.getState().patch({ isPlaying: true });
+    usePlayer.getState().patch({ isPlaying: false });
+    expect(statesSent().map((m) => m.state.playing)).toEqual([true]);
+  });
+
+  it('lo pendiente de publicar sale antes de pasar a mando', () => {
+    beActive();
+    usePlayer.getState().playList(tres, 0);
+    sent = [];
+    usePlayer.getState().setVolume(0.4);
+    expect(statesSent()).toEqual([]);
+    beRemote();
+    expect(statesSent().at(-1)?.state).toMatchObject({ volume: 0.4 });
+    vi.advanceTimersByTime(1000);
+    expect(statesSent()).toHaveLength(1);
+  });
+
   it('una orden next siendo el activo pasa de canción', () => {
     beActive();
     usePlayer.getState().playList(tres, 0);
