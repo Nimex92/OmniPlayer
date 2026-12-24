@@ -9,6 +9,9 @@ import android.graphics.Shader
 import android.net.Uri
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
@@ -20,7 +23,6 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performScrollToNode
-import androidx.media3.common.Player
 import androidx.test.core.app.ApplicationProvider
 import coil3.ImageLoader
 import coil3.SingletonImageLoader
@@ -43,13 +45,19 @@ import dev.nimex.omniplayer.api.UserProfile
 import dev.nimex.omniplayer.api.Track
 import dev.nimex.omniplayer.data.DownloadSummary
 import dev.nimex.omniplayer.data.DownloadedCollection
+import dev.nimex.omniplayer.devices.Command
+import dev.nimex.omniplayer.devices.DeviceInfo
+import dev.nimex.omniplayer.devices.DevicesState
+import dev.nimex.omniplayer.devices.LinkStatus
+import dev.nimex.omniplayer.devices.RemoteState
+import dev.nimex.omniplayer.devices.RemoteView
 import dev.nimex.omniplayer.likes.Likes
 import dev.nimex.omniplayer.playback.FakeConnectivity
 import dev.nimex.omniplayer.ui.theme.OmniTheme
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -127,26 +135,6 @@ private class SampleLibrary : LibraryApi {
     override suspend fun topTracks(): List<Track> = byId("t1", "t7", "t9")
 }
 
-/** Reproductor falso: apunta la cola y la «pone a sonar». */
-private class FakePlayer : PlayerControls {
-    val state = MutableStateFlow(NowPlaying())
-    var played: Pair<List<Track>, Int>? = null
-    override val nowPlaying: StateFlow<NowPlaying> = state
-    override fun positionMs() = 71_000L
-    override fun playQueue(tracks: List<Track>, start: Int, shuffle: Boolean) {
-        played = tracks to start
-        val t = tracks[start]
-        state.value = NowPlaying(t, isPlaying = true, durationMs = t.durationMs ?: 0, shuffle = shuffle,
-            repeatMode = Player.REPEAT_MODE_ALL, hasNext = true, hasPrevious = false)
-    }
-    override fun togglePlay() { state.value = state.value.copy(isPlaying = !state.value.isPlaying) }
-    override fun next() = Unit
-    override fun previous() = Unit
-    override fun seekTo(ms: Long) = Unit
-    override fun toggleShuffle() = Unit
-    override fun cycleRepeat() = Unit
-}
-
 /**
  * Pinta la app entera (pestañas, Inicio, Álbum, Reproductor, Descargas) con dependencias falsas: el mismo recorrido
  * que `SmokeTest` sin el servicio. Guarda una captura de cada pantalla en `build/capturas/` (Robolectric con gráficos
@@ -206,15 +194,21 @@ class ScreensTest {
 
     private val loggedOut = mutableListOf<Unit>()
 
-    private fun deps(api: LibraryApi = library, connectivity: dev.nimex.omniplayer.playback.Connectivity = net) = UiDeps(
+    private fun deps(
+        api: LibraryApi = library,
+        connectivity: dev.nimex.omniplayer.playback.Connectivity = net,
+        devices: FakeRemoteLink = FakeRemoteLink(),
+        controls: PlayerControls = player,
+    ) = UiDeps(
         api = api, connectivity = connectivity, offline = offline, downloads = downloads, likes = likes,
-        messages = messages, player = player, coverUrl = ::coverFile,
-        play = { tracks, start, shuffle, _ -> player.playQueue(tracks, start, shuffle) },
+        messages = messages, player = controls, coverUrl = ::coverFile,
+        play = { tracks, start, shuffle, _ -> controls.playQueue(tracks, start, shuffle) },
         likeToggle = { _, _ -> }, appScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Unconfined),
         logout = { loggedOut += Unit },
         account = MutableStateFlow(Account("u1", "Lucía Prieto", "lucia@example.com", "musica.example")),
         avatarUrl = { _, _ -> null },
         onProfileChanged = {},
+        devices = devices,
     )
 
     private fun waitFor(text: String) = compose.waitUntil(5_000) {
@@ -351,6 +345,129 @@ class ScreensTest {
         compose.onNodeWithText("Ruta del Cantábrico").assertExists()
         compose.onNodeWithText("de Ana").assertExists()
         shot("buscar-personas")
+    }
+
+    /** Suena en el PC («Chrome en Linux») y este móvil («Xiaomi 14T») hace de mando. */
+    @Test
+    fun mandoADistancia() {
+        library.tracks.forEach { coverFile(it.id) }
+        val pc = DeviceInfo("pc-12345678", "Chrome en Linux", "computer")
+        val me = DeviceInfo("movil-12345678", "Xiaomi 14T", "phone")
+        val sound = RemoteState(library.tracks[6], 0, 2, 64_000, true, false, "off", 0.6f)
+        val link = FakeRemoteLink(
+            DevicesState(
+                LinkStatus.OPEN, me.id, listOf(pc, me), pc.id, here = false,
+                remote = RemoteView(pc.id, pc.name, sound, System.currentTimeMillis()),
+            ),
+        )
+        val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Unconfined)
+        val controls = RemoteAwareControls(player, link, scope)
+        compose.setContent { OmniTheme { OmniShell(deps(devices = link, controls = controls), userName = "Lucía Prieto") } }
+
+        waitFor("Escuchando en Chrome en Linux")
+        compose.onNode(hasTestTag("minirreproductor") and hasText("Mareas", substring = true, ignoreCase = false))
+            .assertExists()
+
+        // Poner un disco siendo mando lo manda al PC, no suena aquí.
+        waitFor("Escuchado hace poco")
+        compose.onNodeWithText("Luz de invierno").performClick()
+        waitFor("Primera luz")
+        compose.onNodeWithContentDescription("Reproducir Luz de invierno").performClick()
+        assertEquals(Command.PlayQueue(listOf("t1", "t2", "t3", "t4"), 0, false), link.sent.last())
+        assertNull(player.played)
+        compose.onNodeWithContentDescription("Atrás").performClick()
+        waitFor("Tu mix")
+
+        compose.onNodeWithContentDescription("Dispositivos").performClick()
+        waitFor("Este dispositivo")
+        compose.onNodeWithText("Dispositivos").assertExists()
+        compose.onNode(hasText("Chrome en Linux") and hasClickAction()).assertIsSelected()
+        sheetShot()
+        compose.onNodeWithText("Xiaomi 14T").performClick()
+        assertEquals(listOf(me.id), link.transfers)
+        compose.waitUntil(5_000) { compose.onAllNodes(hasText("Este dispositivo")).fetchSemanticsNodes().isEmpty() }
+
+        compose.onNodeWithContentDescription("Dispositivos").performClick()
+        waitFor("Cambiar nombre")
+        compose.onNodeWithText("Cambiar nombre").performClick()
+        waitFor("Nombre del dispositivo")
+        compose.onNode(androidx.compose.ui.test.hasSetTextAction()).performTextClearance()
+        compose.onNode(androidx.compose.ui.test.hasSetTextAction()).performTextInput("Coche")
+        compose.onNodeWithText("Guardar").performClick()
+        compose.waitUntil(5_000) { link.renames.isNotEmpty() }
+        assertEquals(listOf("Coche"), link.renames)
+        compose.waitUntil(5_000) { compose.onAllNodes(hasText("Nombre del dispositivo")).fetchSemanticsNodes().isEmpty() }
+
+        // La hoja sigue abierta. Un nombre vacío no vale.
+        compose.onNodeWithText("Cambiar nombre").performClick()
+        waitFor("Nombre del dispositivo")
+        compose.onNode(androidx.compose.ui.test.hasSetTextAction()).performTextClearance()
+        compose.onNodeWithText("Guardar").performClick()
+        waitFor("Escribe un nombre de 1 a 60 caracteres.")
+        compose.onNodeWithText("Cancelar").performClick()
+        compose.waitUntil(5_000) { compose.onAllNodes(hasText("Nombre del dispositivo")).fetchSemanticsNodes().isEmpty() }
+        // Pulsar el que ya suena solo cierra la hoja.
+        compose.onNode(hasText("Chrome en Linux") and hasClickAction()).performClick()
+        assertEquals(listOf(me.id), link.transfers)
+        compose.waitUntil(5_000) { compose.onAllNodes(hasText("Este dispositivo")).fetchSemanticsNodes().isEmpty() }
+
+        // En grande: la franja, el botón y el volumen del PC.
+        compose.onNodeWithTag("minirreproductor").performClick()
+        waitFor("Reproduciendo")
+        compose.onAllNodes(hasText("Escuchando en Chrome en Linux")).assertCountEquals(1)
+        compose.onNodeWithContentDescription("Dispositivos").assertExists()
+        compose.onNodeWithContentDescription("Volumen")
+            .performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.SetProgress) { it(0.25f) }
+        compose.waitForIdle()
+        assertEquals(Command.Volume(0.25f), link.sent.last())
+        shot("dispositivos")
+    }
+
+    @Test
+    fun sinConexionNoHayDispositivos() {
+        player.playQueue(library.tracks.take(2), 0, false)
+        val link = FakeRemoteLink(DevicesState(status = LinkStatus.OFF))
+        val controls = RemoteAwareControls(player, link, kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Unconfined))
+        compose.setContent { OmniTheme { OmniShell(deps(devices = link, controls = controls), userName = "Lucía Prieto") } }
+        waitFor("Tu mix")
+        compose.onNodeWithTag("minirreproductor").assertExists()
+        compose.onAllNodes(hasContentDescription("Dispositivos")).assertCountEquals(0)
+        compose.onAllNodes(hasText("Escuchando en", substring = true)).assertCountEquals(0)
+        compose.onNodeWithTag("minirreproductor").performClick()
+        waitFor("Reproduciendo")
+        compose.onAllNodes(hasContentDescription("Dispositivos")).assertCountEquals(0)
+        compose.onAllNodes(hasContentDescription("Volumen")).assertCountEquals(0)
+        compose.onAllNodes(hasText("Escuchando en", substring = true)).assertCountEquals(0)
+    }
+
+    /**
+     * Captura de la hoja «Dispositivos». Va en su propia ventana, fuera de la de la actividad: se dibujan todas las
+     * ventanas de la app, una encima de otra (Robolectric las guarda en `WindowManagerGlobal`).
+     */
+    private fun sheetShot() {
+        repeat(10) {
+            Thread.sleep(100)
+            compose.waitForIdle()
+        }
+        val global = Class.forName("android.view.WindowManagerGlobal")
+        val instance = global.getMethod("getInstance").invoke(null)
+        val field = global.getDeclaredField("mViews").apply { isAccessible = true }
+        @Suppress("UNCHECKED_CAST")
+        val views = (field.get(instance) as List<android.view.View>).toList()
+        val decor = compose.activity.window.decorView
+        val bmp = Bitmap.createBitmap(decor.width, decor.height, Bitmap.Config.ARGB_8888)
+        compose.runOnUiThread {
+            val canvas = Canvas(bmp)
+            for (v in views) {
+                val at = IntArray(2).also { v.getLocationOnScreen(it) }
+                canvas.save()
+                canvas.translate(at[0].toFloat(), at[1].toFloat())
+                v.draw(canvas)
+                canvas.restore()
+            }
+        }
+        val dir = File("build/capturas").apply { mkdirs() }
+        File(dir, "android-dispositivos-hoja.png").outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
 
     @Test

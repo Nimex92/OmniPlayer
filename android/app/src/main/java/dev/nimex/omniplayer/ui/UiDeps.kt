@@ -7,6 +7,7 @@ import dev.nimex.omniplayer.api.MyProfile
 import dev.nimex.omniplayer.api.LibraryApi
 import dev.nimex.omniplayer.api.Track
 import dev.nimex.omniplayer.data.OfflineLibrary
+import dev.nimex.omniplayer.devices.RemoteLink
 import dev.nimex.omniplayer.downloads.DownloadControls
 import dev.nimex.omniplayer.likes.Likes
 import dev.nimex.omniplayer.playback.Connectivity
@@ -36,6 +37,8 @@ class UiDeps(
     val avatarUrl: (userId: String, version: Long) -> String?,
     /** Guarda en la sesión el nombre y la foto nuevos de la cuenta. */
     val onProfileChanged: (MyProfile) -> Unit,
+    /** Canal de dispositivos: quién suena, el selector «Dispositivos» y las órdenes al que suena. */
+    val devices: RemoteLink,
 )
 
 /** La cuenta con la sesión iniciada: id, nombre, correo, servidor (sin «https://») y versión de la foto. */

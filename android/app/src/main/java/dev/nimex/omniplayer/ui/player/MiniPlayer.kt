@@ -60,6 +60,7 @@ fun MiniPlayer(onOpen: () -> Unit, modifier: Modifier = Modifier) {
             .clickable(onClick = onOpen)
             .testTag("minirreproductor"),
     ) {
+        CurrentRemoteBanner()
         Row(Modifier.padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
             Cover(track.id.takeIf { track.hasCover }, Modifier.size(44.dp), RoundedCornerShape(6.dp))
             Spacer(Modifier.width(10.dp))
@@ -80,6 +81,7 @@ fun MiniPlayer(onOpen: () -> Unit, modifier: Modifier = Modifier) {
                     tint = if (track.id in liked) OmniColors.Orchid else OmniColors.Haze,
                 )
             }
+            DevicesButton()
             IconButton(onClick = deps.player::togglePlay) {
                 Icon(
                     if (now.isPlaying) OmniIcons.Pause else OmniIcons.Play,

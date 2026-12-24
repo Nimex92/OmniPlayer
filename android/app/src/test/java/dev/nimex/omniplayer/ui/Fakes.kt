@@ -17,11 +17,16 @@ import dev.nimex.omniplayer.data.DownloadedCollection
 import dev.nimex.omniplayer.data.OfflineLibrary
 import dev.nimex.omniplayer.data.PendingLikeDao
 import dev.nimex.omniplayer.data.PendingLikeEntity
+import dev.nimex.omniplayer.devices.Command
+import dev.nimex.omniplayer.devices.DevicesState
+import dev.nimex.omniplayer.devices.RemoteLink
 import dev.nimex.omniplayer.downloads.DownloadControls
+import androidx.media3.common.Player
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.test.TestDispatcher
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -162,5 +167,58 @@ class FakePendingLikeDao : PendingLikeDao {
     override suspend fun all(): List<PendingLikeEntity> = rows.map { PendingLikeEntity(it.key, it.value) }
     override suspend fun deleteIfUnchanged(trackId: String, liked: Boolean) {
         if (rows[trackId] == liked) rows.remove(trackId)
+    }
+}
+
+/** Reproductor falso: apunta la cola y la «pone a sonar». */
+class FakePlayer : PlayerControls {
+    val state = MutableStateFlow(NowPlaying())
+    var played: Pair<List<Track>, Int>? = null
+    override val nowPlaying: StateFlow<NowPlaying> = state
+    override fun positionMs() = 71_000L
+    override fun playQueue(tracks: List<Track>, start: Int, shuffle: Boolean) {
+        played = tracks to start
+        val t = tracks[start]
+        state.value = NowPlaying(t, isPlaying = true, durationMs = t.durationMs ?: 0, shuffle = shuffle,
+            repeatMode = Player.REPEAT_MODE_ALL, hasNext = true, hasPrevious = false)
+    }
+    override fun togglePlay() { state.value = state.value.copy(isPlaying = !state.value.isPlaying) }
+    override fun next() = Unit
+    override fun previous() = Unit
+    override fun seekTo(ms: Long) = Unit
+    override fun toggleShuffle() = Unit
+    override fun cycleRepeat() = Unit
+}
+
+/** Mandos locales falsos: apuntan cada llamada (por su nombre). */
+class FakePlayerControls : PlayerControls {
+    val calls = mutableListOf<String>()
+    val state = MutableStateFlow(NowPlaying())
+    override val nowPlaying: StateFlow<NowPlaying> = state
+    override fun positionMs(): Long = 1_000L
+    override fun playQueue(tracks: List<Track>, start: Int, shuffle: Boolean) {
+        calls += "playQueue:${tracks.joinToString(",") { it.id }}:$start:$shuffle"
+    }
+    override fun togglePlay() { calls += "togglePlay" }
+    override fun next() { calls += "next" }
+    override fun previous() { calls += "previous" }
+    override fun seekTo(ms: Long) { calls += "seekTo:$ms" }
+    override fun toggleShuffle() { calls += "toggleShuffle" }
+    override fun cycleRepeat() { calls += "cycleRepeat" }
+}
+
+/** Canal de dispositivos falso: el estado se cambia a mano y apunta órdenes, traspasos y nombres. */
+class FakeRemoteLink(initial: DevicesState = DevicesState()) : RemoteLink {
+    override val state = MutableStateFlow(initial)
+    val sent = mutableListOf<Command>()
+    val transfers = mutableListOf<String>()
+    val renames = mutableListOf<String>()
+    override fun send(command: Command) { sent += command }
+    override fun transfer(deviceId: String) { transfers += deviceId }
+    override suspend fun rename(name: String): Boolean {
+        val n = name.trim()
+        if (n.length !in 1..60) return false
+        renames += n
+        return true
     }
 }

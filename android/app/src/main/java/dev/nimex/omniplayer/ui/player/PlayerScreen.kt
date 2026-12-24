@@ -1,6 +1,7 @@
 package dev.nimex.omniplayer.ui.player
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -28,13 +29,17 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.common.Player
+import dev.nimex.omniplayer.devices.Command
 import dev.nimex.omniplayer.ui.LocalDeps
 import dev.nimex.omniplayer.ui.components.Cover
 import dev.nimex.omniplayer.ui.components.GradientPlayButton
@@ -77,8 +82,10 @@ fun PlayerScreen(onClose: () -> Unit) {
                 "Reproduciendo", color = OmniColors.Haze, style = MaterialTheme.typography.labelLarge,
                 modifier = Modifier.weight(1f), textAlign = androidx.compose.ui.text.style.TextAlign.Center,
             )
-            Spacer(Modifier.size(48.dp))
+            // En el hueco de 48 dp que equilibra la cabecera (vacío sin conexión).
+            Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) { DevicesButton() }
         }
+        CurrentRemoteBanner(Modifier.padding(top = 4.dp).clip(RoundedCornerShape(8.dp)))
         Spacer(Modifier.height(24.dp))
         Cover(
             track?.id?.takeIf { track.hasCover },
@@ -166,5 +173,38 @@ fun PlayerScreen(onClose: () -> Unit) {
                 )
             }
         }
+        RemoteVolume()
+    }
+}
+
+/** Volumen del que suena, solo mientras suena en otro dispositivo (el de este móvil va con sus botones). */
+@Composable
+private fun RemoteVolume() {
+    val link = LocalDeps.current.devices
+    val devices by link.state.collectAsStateWithLifecycle()
+    val remote = devices.remote?.state ?: return
+    var dragging by remember { mutableStateOf(false) }
+    var dragValue by remember { mutableFloatStateOf(0f) }
+    Spacer(Modifier.height(12.dp))
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Icon(OmniIcons.Speaker, contentDescription = null, tint = OmniColors.Haze, modifier = Modifier.size(20.dp))
+        Slider(
+            value = if (dragging) dragValue else remote.volume.coerceIn(0f, 1f),
+            onValueChange = {
+                dragging = true
+                dragValue = it
+            },
+            // Se manda al soltar: arrastrando saldrían decenas de órdenes por segundo.
+            onValueChangeFinished = {
+                link.send(Command.Volume(dragValue.coerceIn(0f, 1f)))
+                dragging = false
+            },
+            modifier = Modifier.weight(1f).padding(start = 8.dp).semantics { contentDescription = "Volumen" },
+            colors = SliderDefaults.colors(
+                thumbColor = OmniColors.Fog,
+                activeTrackColor = OmniColors.Lilac,
+                inactiveTrackColor = OmniColors.Plum3,
+            ),
+        )
     }
 }

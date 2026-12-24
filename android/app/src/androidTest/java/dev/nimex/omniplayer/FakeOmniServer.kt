@@ -158,6 +158,8 @@ class FakeOmniServer : Dispatcher() {
                 }
                 json("""{"artists":[],"albums":[],"tracks":${tracksJson(ts)},"people":$people,"playlists":$lists}""")
             }
+            // Sin canal de dispositivos: el enlace reintenta en silencio y la app funciona como sin él.
+            path == "/devices/socket" -> notFound()
             else -> notFound()
         }
     }

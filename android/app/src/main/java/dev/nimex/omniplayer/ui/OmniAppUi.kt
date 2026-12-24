@@ -32,8 +32,6 @@ import dev.nimex.omniplayer.session.SessionState
 import dev.nimex.omniplayer.ui.components.OmniIcons
 import dev.nimex.omniplayer.ui.login.serverLabel
 import dev.nimex.omniplayer.ui.player.MiniPlayer
-import dev.nimex.omniplayer.ui.player.PlayDecision
-import dev.nimex.omniplayer.ui.player.decidePlay
 import dev.nimex.omniplayer.ui.theme.OmniColors
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.SharingStarted
@@ -81,6 +79,10 @@ fun OmniRoot(graph: AppGraph, player: PlayerConnection, user: User) {
             )
     }
 
+    // Siendo mando (suena otro dispositivo), los botones y lo que se pone a sonar van al que suena. Los mismos
+    // mandos para `player` y para `play`: tocar un disco en el móvil cambia lo que suena en el PC.
+    val controlsScope = rememberCoroutineScope()
+    val controls = remember(graph, player) { RemoteAwareControls(player, graph.devices, controlsScope) }
     val deps = remember(graph, player) {
         UiDeps(
             api = graph.api,
@@ -89,7 +91,7 @@ fun OmniRoot(graph: AppGraph, player: PlayerConnection, user: User) {
             downloads = graph.downloads,
             likes = graph.likes,
             messages = graph.messages,
-            player = player,
+            player = controls,
             coverUrl = { id ->
                 try {
                     graph.api.coverUrl(id).toString()
@@ -97,15 +99,12 @@ fun OmniRoot(graph: AppGraph, player: PlayerConnection, user: User) {
                     null
                 }
             },
-            play = { tracks, start, shuffle, tapped ->
-                when (val d = decidePlay(tracks, start, tapped, graph.connectivity.online.value, doneNow.value)) {
-                    is PlayDecision.Blocked -> graph.messages.show(d.message)
-                    is PlayDecision.Play -> {
-                        askNotificationsOnce(context) { notifications.launch(it) }
-                        player.playQueue(d.tracks, d.start, shuffle)
-                    }
-                }
-            },
+            play = playAction(
+                controls, graph.messages,
+                online = { graph.connectivity.online.value },
+                done = { doneNow.value },
+                beforeLocalPlay = { askNotificationsOnce(context) { notifications.launch(it) } },
+            ),
             likeToggle = { id, liked -> graph.appScope.launch { graph.likes.set(id, liked) } },
             appScope = graph.appScope,
             logout = { graph.appScope.launch { graph.session.logout() } },
@@ -123,6 +122,7 @@ fun OmniRoot(graph: AppGraph, player: PlayerConnection, user: User) {
                     graph.session.updateUser(current.copy(name = p.name, avatarVersion = p.avatarVersion))
                 }
             },
+            devices = graph.devices,
         )
     }
 
