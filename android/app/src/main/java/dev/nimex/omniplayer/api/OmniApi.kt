@@ -1,0 +1,201 @@
+package dev.nimex.omniplayer.api
+
+import dev.nimex.omniplayer.BuildConfig
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.serialization.ExperimentalSerializationApi
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
+import okhttp3.Call
+import okhttp3.Callback
+import okhttp3.HttpUrl
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.Response
+import java.io.IOException
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
+
+@OptIn(ExperimentalSerializationApi::class)
+class OmniApi(
+    private val baseUrl: HttpUrl,
+    private val client: OkHttpClient,
+    private val token: () -> String?,
+) {
+    private val json = Json {
+        ignoreUnknownKeys = true
+        explicitNulls = false
+    }
+    private val jsonType = "application/json; charset=utf-8".toMediaType()
+
+    @Serializable private class TracksEnv(val tracks: List<Track>)
+    @Serializable private class AlbumsEnv(val albums: List<Album>)
+    @Serializable private class AlbumItemsEnv(val items: List<Album>)
+    @Serializable private class ArtistItemsEnv(val items: List<Artist>)
+    @Serializable private class PlaylistItemsEnv(val items: List<Playlist>)
+    @Serializable private class PlaylistEnv(val playlist: PlaylistDetail)
+    @Serializable private class UserEnv(val user: User)
+    @Serializable private class LikesEnv(val trackIds: List<String> = emptyList())
+    @Serializable private class AlbumEnv(val album: Album, val tracks: List<Track>)
+    @Serializable private class ArtistEnv(val artist: Artist, val albums: List<Album>)
+    @Serializable private class PlaybackEnv(val playback: PlaybackState? = null)
+    @Serializable private class PlayIdEnv(val id: Long)
+
+    suspend fun login(email: String, password: String): Session = post(
+        "auth/login",
+        buildJsonObject { put("email", email); put("password", password) },
+        Session.serializer(),
+    )
+
+    suspend fun logout() {
+        send(request("auth/logout").post(ByteArray(0).toRequestBody(null)).build())
+    }
+
+    suspend fun me(): User = get("auth/me", UserEnv.serializer()).user
+    suspend fun mix(): List<Track> = get("me/mix", TracksEnv.serializer()).tracks
+    suspend fun recentAlbums(): List<Album> = get("me/recent", AlbumsEnv.serializer()).albums
+    suspend fun recommendations(): Recommendations = get("me/recommendations", Recommendations.serializer())
+    suspend fun likedTracks(): List<Track> = get("me/likes/tracks", TracksEnv.serializer()).tracks
+    suspend fun likedIds(): Set<String> = get("me/likes", LikesEnv.serializer()).trackIds.toSet()
+
+    suspend fun like(trackId: String) {
+        send(request("me/likes", trackId).put(ByteArray(0).toRequestBody(null)).build())
+    }
+
+    suspend fun unlike(trackId: String) {
+        send(request("me/likes", trackId).delete().build())
+    }
+
+    suspend fun playlists(): List<Playlist> = get("me/playlists", PlaylistItemsEnv.serializer()).items
+    suspend fun playlist(id: String): PlaylistDetail = get("me/playlists/$id", PlaylistEnv.serializer()).playlist
+
+    suspend fun albums(offset: Int, limit: Int, sort: String): List<Album> = get(
+        "albums",
+        AlbumItemsEnv.serializer(),
+        query = mapOf("offset" to offset.toString(), "limit" to limit.toString(), "sort" to sort),
+    ).items
+
+    suspend fun album(id: String): Pair<Album, List<Track>> =
+        get("albums/$id", AlbumEnv.serializer()).let { it.album to it.tracks }
+
+    suspend fun artists(): List<Artist> = get("artists", ArtistItemsEnv.serializer()).items
+
+    suspend fun artist(id: String): Pair<Artist, List<Album>> =
+        get("artists/$id", ArtistEnv.serializer()).let { it.artist to it.albums }
+
+    suspend fun artistTop(id: String): List<Track> = get("artists/$id/top", TracksEnv.serializer()).tracks
+    suspend fun search(q: String): SearchResult = get("search", SearchResult.serializer(), query = mapOf("q" to q))
+    suspend fun playback(): PlaybackState? = get("me/playback", PlaybackEnv.serializer()).playback
+
+    suspend fun savePlayback(state: PlaybackState) {
+        val body = json.encodeToString(PlaybackState.serializer(), state).toRequestBody(jsonType)
+        send(request("me/playback").put(body).build())
+    }
+
+    suspend fun startPlay(
+        trackId: String,
+        startedAt: Long,
+        client: String,
+        clientPlayId: String,
+        msPlayed: Long? = null,
+        completed: Boolean? = null,
+    ): Long = post(
+        "plays",
+        buildJsonObject {
+            put("trackId", trackId)
+            put("startedAt", startedAt)
+            put("client", client)
+            put("clientPlayId", clientPlayId)
+            if (msPlayed != null) put("msPlayed", msPlayed)
+            if (completed != null) put("completed", completed)
+        },
+        PlayIdEnv.serializer(),
+    ).id
+
+    suspend fun updatePlay(id: Long, msPlayed: Long, completed: Boolean) {
+        val body = buildJsonObject { put("msPlayed", msPlayed); put("completed", completed) }
+            .toString().toRequestBody(jsonType)
+        send(request("plays", id.toString()).patch(body).build())
+    }
+
+    fun streamUrl(trackId: String, quality: String): HttpUrl =
+        url("tracks", trackId, "stream").newBuilder().addQueryParameter("quality", quality).build()
+
+    fun coverUrl(trackId: String): HttpUrl = url("tracks", trackId, "cover")
+
+    // --- internos ---
+
+    private fun url(vararg segments: String): HttpUrl {
+        val b = baseUrl.newBuilder()
+        b.addPathSegment("api"); b.addPathSegment("v1")
+        for (s in segments) for (part in s.split('/')) b.addPathSegment(part)
+        return b.build()
+    }
+
+    /** Cada segmento puede llevar barras literales ("me/likes"); los ids se codifican como segmento. */
+    private fun request(vararg segments: String, query: Map<String, String> = emptyMap()): Request.Builder {
+        val b = url(*segments).newBuilder()
+        query.forEach { (k, v) -> b.addQueryParameter(k, v) }
+        val rb = Request.Builder().url(b.build())
+            .header("User-Agent", "OmniPlayer-Android/${BuildConfig.VERSION_NAME}")
+            .header("Accept", "application/json")
+        token()?.let { rb.header("Authorization", "Bearer $it") }
+        return rb
+    }
+
+    private suspend fun <T> get(
+        path: String,
+        ser: kotlinx.serialization.KSerializer<T>,
+        query: Map<String, String> = emptyMap(),
+    ): T {
+        val text = send(request(path, query = query).get().build())
+        return decode(ser, text)
+    }
+
+    private suspend fun <T> post(
+        path: String,
+        body: JsonObject,
+        ser: kotlinx.serialization.KSerializer<T>,
+    ): T {
+        val text = send(request(path).post(body.toString().toRequestBody(jsonType)).build())
+        return decode(ser, text)
+    }
+
+    private fun <T> decode(ser: kotlinx.serialization.KSerializer<T>, text: String): T = try {
+        json.decodeFromString(ser, text)
+    } catch (e: kotlinx.serialization.SerializationException) {
+        throw ApiException(200, "Respuesta del servidor no válida")
+    }
+
+    private suspend fun send(request: Request): String {
+        val response = client.newCall(request).await()
+        response.use {
+            val text = it.body?.string().orEmpty()
+            if (it.isSuccessful) return text
+            val msg = runCatching {
+                json.parseToJsonElement(text).jsonObject["error"]?.jsonPrimitive?.content
+            }.getOrNull()
+            if (it.code == 401) throw UnauthorizedException(msg ?: "Sesión no válida")
+            throw ApiException(it.code, msg ?: "Error del servidor (${it.code})")
+        }
+    }
+
+    private suspend fun Call.await(): Response = suspendCancellableCoroutine { cont ->
+        cont.invokeOnCancellation { cancel() }
+        enqueue(object : Callback {
+            override fun onFailure(call: Call, e: IOException) {
+                if (!cont.isCancelled) cont.resumeWithException(e)
+            }
+
+            override fun onResponse(call: Call, response: Response) {
+                cont.resume(response)
+            }
+        })
+    }
+}
