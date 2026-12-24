@@ -7,6 +7,7 @@ import type { Config } from '../config.ts';
 import { readJson, type AppEnv, type Auth } from '../auth.ts';
 import { imageFormat, makeAvatar } from '../ffmpeg.ts';
 import { HttpError, str } from '../http.ts';
+import { playlistStore } from '../me/playlists.ts';
 import { COUNTED } from '../recs/data.ts';
 
 const MAX_AVATAR = 10 * 1024 * 1024;
@@ -40,8 +41,8 @@ export function profileRoutes(db: DatabaseSync, config: Config, auth: Auth, now:
   r.use('/users/*', auth.requireUser);
 
   const avatarPath = (id: string) => join(config.avatarDir, `${id}.jpg`);
-  const publicCount = (id: string) =>
-    (db.prepare('SELECT COUNT(*) AS n FROM playlists WHERE user_id = ? AND is_public = 1').get(id) as { n: number }).n;
+  const lists = playlistStore(db);
+  const publicCount = (id: string) => lists.publicOf(id).length;
 
   const myProfile = (id: string) => {
     const u = db.prepare('SELECT id, email, name, avatar_updated_at FROM users WHERE id = ?').get(id) as {
@@ -102,7 +103,8 @@ export function profileRoutes(db: DatabaseSync, config: Config, auth: Auth, now:
 
   r.get('/users/:id', (c) => {
     const u = activeUser(c.req.param('id'));
-    return c.json({ profile: { id: u.id, name: u.name, avatarVersion: u.avatar_updated_at, publicPlaylistCount: publicCount(u.id), playlists: [] } });
+    const playlists = lists.publicOf(u.id).map((p) => lists.summary(p, c.get('user').id));
+    return c.json({ profile: { id: u.id, name: u.name, avatarVersion: u.avatar_updated_at, publicPlaylistCount: playlists.length, playlists } });
   });
 
   r.get('/users/:id/avatar', async (c) => {

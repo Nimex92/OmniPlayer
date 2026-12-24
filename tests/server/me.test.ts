@@ -59,7 +59,7 @@ describe('listas', () => {
 
   it('crear y ver mis listas, con contadores y portadas', async () => {
     list = (await call<{ playlist: Playlist }>(me.token, '/me/playlists', { method: 'POST', json: { name: '  Para correr ' } }, 201)).playlist;
-    expect(list).toMatchObject({ name: 'Para correr', trackCount: 0, durationMs: 0, coverTrackIds: [] });
+    expect(list).toMatchObject({ name: 'Para correr', isPublic: false, saved: false, trackCount: 0, durationMs: 0, coverTrackIds: [] });
     await call(me.token, '/me/playlists', { method: 'POST', json: { name: '' } }, 400);
     expect((await call<{ items: Playlist[] }>(me.token, '/me/playlists')).items.map((p) => p.name)).toEqual(['Para correr']);
     expect((await call<{ items: Playlist[] }>(other.token, '/me/playlists')).items).toEqual([]);

@@ -79,6 +79,11 @@ export interface SearchResult {
 export const NO_ALBUM = 'Sin álbum';
 
 /** Lista propia de un usuario (fase 2). `coverTrackIds`: hasta 4 carátulas para el mosaico. */
+export interface PlaylistOwner {
+  id: string;
+  name: string;
+}
+
 export interface Playlist {
   id: string;
   name: string;
@@ -87,6 +92,10 @@ export interface Playlist {
   coverTrackIds: string[];
   createdAt: number;
   updatedAt: number;
+  owner: PlaylistOwner;
+  isPublic: boolean;
+  /** La tiene guardada quien pregunta (siempre false en las propias). */
+  saved: boolean;
 }
 
 /** Una canción dentro de una lista; la misma canción puede estar varias veces, cada una con su `id`. */

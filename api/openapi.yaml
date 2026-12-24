@@ -103,10 +103,13 @@ components:
           items: { type: object, required: [atMs, offsetMs], properties: { atMs: { type: integer }, offsetMs: { type: integer } } }
     Playlist:
       type: object
-      required: [id, name, trackCount, durationMs, coverTrackIds, createdAt, updatedAt]
+      required: [id, name, trackCount, durationMs, coverTrackIds, createdAt, updatedAt, owner, isPublic, saved]
       properties:
         id: { type: string }
         name: { type: string, maxLength: 100 }
+        owner: { type: object, required: [id, name], properties: { id: { type: string }, name: { type: string } } }
+        isPublic: { type: boolean, description: Otras personas la ven en tu perfil y pueden guardarla. }
+        saved: { type: boolean, description: La tiene guardada quien pregunta (siempre false en las propias). }
         trackCount: { type: integer, description: Solo cuenta las canciones disponibles. }
         durationMs: { type: integer }
         coverTrackIds: { type: array, maxItems: 4, items: { type: string }, description: Carátulas para el mosaico (las primeras distintas). }
@@ -368,16 +371,40 @@ paths:
         '200': { description: OK, content: { application/json: { schema: { type: object, properties: { playlist: { $ref: '#/components/schemas/PlaylistDetail' } } } } } }
         '404': { $ref: '#/components/responses/NotFound' }
     patch:
-      summary: Renombrar
-      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [name], properties: { name: { type: string, maxLength: 100 } } } } } }
+      summary: Renombrar y/o hacer pública o privada (pasar a privada la quita de las bibliotecas de los demás)
+      requestBody: { required: true, content: { application/json: { schema: { type: object, properties: { name: { type: string, maxLength: 100 }, isPublic: { type: boolean } } } } } }
       responses:
         '200': { description: OK, content: { application/json: { schema: { type: object, properties: { playlist: { $ref: '#/components/schemas/Playlist' } } } } } }
+        '400': { description: No indica ni nombre ni isPublic, o no son válidos. }
         '404': { $ref: '#/components/responses/NotFound' }
     delete:
       summary: Borrar la lista
       responses:
         '204': { description: Borrada }
         '404': { $ref: '#/components/responses/NotFound' }
+  /playlists/{id}:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    get:
+      summary: Una lista propia o pública con sus canciones (privada ajena o de persona desactivada, 404)
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { type: object, properties: { playlist: { $ref: '#/components/schemas/PlaylistDetail' } } } } } }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /me/saved-playlists:
+    get:
+      summary: Listas públicas de otras personas que has guardado, la última guardada primero
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { type: object, properties: { items: { type: array, items: { $ref: '#/components/schemas/Playlist' } } } } } } }
+  /me/saved-playlists/{id}:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    put:
+      summary: Guardar una lista pública en tu biblioteca (idempotente)
+      responses:
+        '204': { description: Guardada }
+        '400': { description: Es tu propia lista. }
+        '404': { $ref: '#/components/responses/NotFound' }
+    delete:
+      summary: Quitarla de tu biblioteca
+      responses: { '204': { description: Hecho } }
   /me/playlists/{id}/tracks:
     parameters: [{ $ref: '#/components/parameters/Id' }]
     post:

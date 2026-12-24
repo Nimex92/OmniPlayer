@@ -4,18 +4,12 @@ import { readJson, type AppEnv, type Auth } from '../auth.ts';
 import { HttpError, int, str } from '../http.ts';
 import { newId } from '../security.ts';
 import { toTrack, TRACK_COLS, type TrackViewRow } from '../library/routes.ts';
-import type { Playback, Playlist, PlaylistDetail, Repeat, Track } from '../../src/api/types.ts';
+import { playlistStore, type PlaylistRow } from './playlists.ts';
+import type { Playback, Repeat, Track } from '../../src/api/types.ts';
 
 const MAX_QUEUE = 1000;
 const MAX_ADD = 500;
 const REPEATS: Repeat[] = ['off', 'all', 'one'];
-
-interface PlaylistRow {
-  id: string;
-  name: string;
-  created_at: number;
-  updated_at: number;
-}
 
 /**
  * Lo de cada usuario (fase 2): me gusta, listas propias y «seguir por donde iba».
@@ -27,6 +21,9 @@ export function meRoutes(db: DatabaseSync, auth: Auth, now: () => number = Date.
   r.use('/me/likes/*', auth.requireUser);
   r.use('/me/playlists', auth.requireUser);
   r.use('/me/playlists/*', auth.requireUser);
+  r.use('/me/saved-playlists', auth.requireUser);
+  r.use('/me/saved-playlists/*', auth.requireUser);
+  r.use('/playlists/*', auth.requireUser);
   r.use('/me/playback', auth.requireUser);
 
   const cols = TRACK_COLS.split(', ').map((c) => `v.${c}`).join(', ');
@@ -63,62 +60,48 @@ export function meRoutes(db: DatabaseSync, auth: Auth, now: () => number = Date.
 
   // ── Listas ──────────────────────────────────────────────────────────────────
 
-  const summary = (p: PlaylistRow): Playlist => {
-    const totals = db
-      .prepare(
-        `SELECT COUNT(*) AS n, COALESCE(SUM(v.duration_ms), 0) AS dur FROM playlist_entries e JOIN tracks_view v ON v.id = e.track_id
-         WHERE e.playlist_id = ? AND v.available = 1`,
-      )
-      .get(p.id) as { n: number; dur: number };
-    // Mosaico: las cuatro primeras carátulas distintas.
-    const covers = db
-      .prepare(
-        `SELECT e.track_id AS id FROM playlist_entries e JOIN tracks_view v ON v.id = e.track_id
-         WHERE e.playlist_id = ? AND v.available = 1 AND v.has_cover = 1 GROUP BY e.track_id ORDER BY MIN(e.position) LIMIT 4`,
-      )
-      .all(p.id) as { id: string }[];
-    return { id: p.id, name: p.name, trackCount: totals.n, durationMs: totals.dur, coverTrackIds: covers.map((x) => x.id), createdAt: p.created_at, updatedAt: p.updated_at };
-  };
-
-  const own = (userId: string, id: string): PlaylistRow => {
-    const p = db.prepare('SELECT id, name, created_at, updated_at FROM playlists WHERE id = ? AND user_id = ?').get(id, userId) as PlaylistRow | undefined;
-    if (!p) throw new HttpError(404, 'No existe esa lista.');
-    return p;
-  };
-
-  const detail = (p: PlaylistRow): PlaylistDetail => {
-    const rows = db
-      .prepare(
-        `SELECT e.id AS entry_id, e.added_at AS entry_added_at, ${cols} FROM playlist_entries e JOIN tracks_view v ON v.id = e.track_id
-         WHERE e.playlist_id = ? AND v.available = 1 ORDER BY e.position, e.id`,
-      )
-      .all(p.id) as unknown as (TrackViewRow & { entry_id: number; entry_added_at: number })[];
-    return { ...summary(p), entries: rows.map((x) => ({ id: x.entry_id, addedAt: x.entry_added_at, track: toTrack(x) })) };
-  };
-
+  const store = playlistStore(db);
+  const { own } = store;
+  const detail = (p: PlaylistRow, viewerId: string) => store.detail(p, viewerId);
   const touch = (id: string) => db.prepare('UPDATE playlists SET updated_at = ? WHERE id = ?').run(now(), id);
   const name = (v: unknown) => str(v, 'name', { max: 100 });
 
   r.get('/me/playlists', (c) => {
-    const rows = db.prepare('SELECT id, name, created_at, updated_at FROM playlists WHERE user_id = ? ORDER BY updated_at DESC, rowid DESC').all(c.get('user').id) as unknown as PlaylistRow[];
-    return c.json({ items: rows.map(summary) });
+    const me = c.get('user').id;
+    return c.json({ items: store.ownList(me).map((p) => store.summary(p, me)) });
   });
 
   r.post('/me/playlists', async (c) => {
     const b = await readJson(c);
-    const p: PlaylistRow = { id: newId(), name: name(b.name), created_at: now(), updated_at: now() };
-    db.prepare('INSERT INTO playlists (id, user_id, name, created_at, updated_at) VALUES (?, ?, ?, ?, ?)').run(p.id, c.get('user').id, p.name, p.created_at, p.updated_at);
-    return c.json({ playlist: summary(p) }, 201);
+    const me = c.get('user').id;
+    const id = newId();
+    db.prepare('INSERT INTO playlists (id, user_id, name, created_at, updated_at) VALUES (?, ?, ?, ?, ?)').run(id, me, name(b.name), now(), now());
+    return c.json({ playlist: store.summary(own(me, id), me) }, 201);
   });
 
-  r.get('/me/playlists/:id', (c) => c.json({ playlist: detail(own(c.get('user').id, c.req.param('id'))) }));
+  r.get('/me/playlists/:id', (c) => c.json({ playlist: detail(own(c.get('user').id, c.req.param('id')), c.get('user').id) }));
 
   r.patch('/me/playlists/:id', async (c) => {
     const p = own(c.get('user').id, c.req.param('id'));
     const b = await readJson(c);
-    const n = name(b.name);
-    db.prepare('UPDATE playlists SET name = ?, updated_at = ? WHERE id = ?').run(n, now(), p.id);
-    return c.json({ playlist: summary(own(c.get('user').id, p.id)) });
+    const hasName = b.name !== undefined;
+    const hasPublic = b.isPublic !== undefined;
+    if (!hasName && !hasPublic) throw new HttpError(400, 'Indica el nombre o si es pública.');
+    if (hasPublic && typeof b.isPublic !== 'boolean') throw new HttpError(400, 'El campo «isPublic» tiene que ser verdadero o falso.');
+    const n = hasName ? name(b.name) : p.name;
+    db.exec('BEGIN');
+    try {
+      if (hasName) db.prepare('UPDATE playlists SET name = ?, updated_at = ? WHERE id = ?').run(n, now(), p.id);
+      if (hasPublic) {
+        db.prepare('UPDATE playlists SET is_public = ? WHERE id = ?').run(b.isPublic ? 1 : 0, p.id);
+        if (!b.isPublic) db.prepare('DELETE FROM saved_playlists WHERE playlist_id = ?').run(p.id);
+      }
+      db.exec('COMMIT');
+    } catch (e) {
+      db.exec('ROLLBACK');
+      throw e;
+    }
+    return c.json({ playlist: store.summary(own(c.get('user').id, p.id), c.get('user').id) });
   });
 
   r.delete('/me/playlists/:id', (c) => {
@@ -147,7 +130,7 @@ export function meRoutes(db: DatabaseSync, auth: Auth, now: () => number = Date.
       db.exec('ROLLBACK');
       throw e;
     }
-    return c.json({ playlist: detail(own(c.get('user').id, p.id)) });
+    return c.json({ playlist: detail(own(c.get('user').id, p.id), c.get('user').id) });
   });
 
   r.delete('/me/playlists/:id/entries/:entryId', (c) => {
@@ -155,7 +138,7 @@ export function meRoutes(db: DatabaseSync, auth: Auth, now: () => number = Date.
     const res = db.prepare('DELETE FROM playlist_entries WHERE id = ? AND playlist_id = ?').run(Number(c.req.param('entryId')), p.id);
     if (res.changes === 0) throw new HttpError(404, 'Esa canción no está en la lista.');
     touch(p.id);
-    return c.json({ playlist: detail(own(c.get('user').id, p.id)) });
+    return c.json({ playlist: detail(own(c.get('user').id, p.id), c.get('user').id) });
   });
 
   /** Orden nuevo: todas las entradas de la lista, cada una una vez (también las no disponibles ahora). */
@@ -163,7 +146,7 @@ export function meRoutes(db: DatabaseSync, auth: Auth, now: () => number = Date.
     const p = own(c.get('user').id, c.req.param('id'));
     const b = await readJson(c);
     const current = (db.prepare('SELECT id FROM playlist_entries WHERE playlist_id = ? ORDER BY position, id').all(p.id) as { id: number }[]).map((x) => x.id);
-    const visible = new Set((detail(p).entries ?? []).map((e) => e.id));
+    const visible = new Set(detail(p, c.get('user').id).entries.map((e) => e.id));
     if (!Array.isArray(b.entryIds)) throw new HttpError(400, 'Falta el campo «entryIds».');
     const wanted = b.entryIds.map((x, i) => int(x, `entryIds[${i}]`));
     // Las entradas que ahora no se ven (canción no disponible) conservan su sitio relativo al final.
@@ -182,7 +165,32 @@ export function meRoutes(db: DatabaseSync, auth: Auth, now: () => number = Date.
       db.exec('ROLLBACK');
       throw e;
     }
-    return c.json({ playlist: detail(own(c.get('user').id, p.id)) });
+    return c.json({ playlist: detail(own(c.get('user').id, p.id), c.get('user').id) });
+  });
+
+  // ── Listas públicas y guardadas ─────────────────────────────────────────────
+
+  r.get('/playlists/:id', (c) => {
+    const me = c.get('user').id;
+    return c.json({ playlist: detail(store.readable(me, c.req.param('id')), me) });
+  });
+
+  r.get('/me/saved-playlists', (c) => {
+    const me = c.get('user').id;
+    return c.json({ items: store.savedBy(me).map((p) => store.summary(p, me)) });
+  });
+
+  r.put('/me/saved-playlists/:id', (c) => {
+    const me = c.get('user').id;
+    const p = store.readable(me, c.req.param('id'));
+    if (p.user_id === me) throw new HttpError(400, 'Tu propia lista ya está en tu biblioteca.');
+    db.prepare('INSERT OR IGNORE INTO saved_playlists (user_id, playlist_id, saved_at) VALUES (?, ?, ?)').run(me, p.id, now());
+    return c.body(null, 204);
+  });
+
+  r.delete('/me/saved-playlists/:id', (c) => {
+    db.prepare('DELETE FROM saved_playlists WHERE user_id = ? AND playlist_id = ?').run(c.get('user').id, c.req.param('id'));
+    return c.body(null, 204);
   });
 
   // ── Seguir por donde iba ────────────────────────────────────────────────────
