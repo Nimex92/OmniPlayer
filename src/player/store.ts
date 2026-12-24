@@ -29,6 +29,51 @@ export function setCommandSender(fn: ((c: Command) => void) | null): void {
 const command = (c: Command) => sendCommand?.(c);
 const NEXT_REPEAT = { off: 'all', all: 'one', one: 'off' } as const;
 
+/**
+ * Arrastrar la barra o el volumen haciendo de mando: un deslizador da decenas de pasos por segundo y el servidor corta
+ * a partir de 100 mensajes en 10 s. Sale el primero al momento y, mientras se arrastra, como mucho uno cada 250 ms
+ * (el último siempre llega).
+ */
+const DRAG_EVERY_MS = 250;
+type DragKind = 'seek' | 'volume';
+const drag: Record<DragKind, { timer: ReturnType<typeof setTimeout> | null; pending: Command | null }> = {
+  seek: { timer: null, pending: null },
+  volume: { timer: null, pending: null },
+};
+function dragCommand(kind: DragKind, c: Command): void {
+  const slot = drag[kind];
+  if (slot.timer) {
+    slot.pending = c;
+    return;
+  }
+  command(c);
+  const tick = () => {
+    const next = slot.pending;
+    slot.pending = null;
+    slot.timer = next ? setTimeout(tick, DRAG_EVERY_MS) : null;
+    if (next) command(next);
+  };
+  slot.timer = setTimeout(tick, DRAG_EVERY_MS);
+}
+/** Olvida lo que quedaba por mandar de un arrastre (otra orden lo sustituye, o ya no se es mando). */
+function dropDrag(kind?: DragKind): void {
+  for (const k of kind ? [kind] : (['seek', 'volume'] as const)) {
+    const slot = drag[k];
+    if (slot.timer) clearTimeout(slot.timer);
+    slot.timer = null;
+    slot.pending = null;
+  }
+}
+
+/**
+ * Lo que se acaba de poner aquí manda sobre lo que diga el que suena durante un momento: los estados que llegan
+ * mientras tanto salieron antes de recibir la orden y harían saltar el deslizador atrás.
+ */
+const HOLD_MS = 1500;
+let heldSeek: { ms: number; at: number } | null = null;
+let heldVolume: { value: number; at: number } | null = null;
+const holding = (h: { at: number } | null): boolean => h !== null && Date.now() - h.at < HOLD_MS;
+
 /** El dispositivo que suena cuando no es esta pestaña (`otherTab`: otra pestaña de este mismo equipo). */
 export interface RemoteDevice {
   deviceId: string;
@@ -143,7 +188,13 @@ export const usePlayer = create<PlayerState>((set, get) => {
       engine.finishPlay(false);
       go(p);
     },
-    seek: (ms) => (remote() ? command({ kind: 'seek', positionMs: Math.max(0, Math.round(ms)) }) : engine.seek(ms)),
+    seek: (ms) => {
+      if (!remote()) return engine.seek(ms);
+      const positionMs = Math.max(0, Math.round(ms));
+      heldSeek = { ms: positionMs, at: Date.now() };
+      set({ positionMs });
+      dragCommand('seek', { kind: 'seek', positionMs });
+    },
     setQuality: (quality) => {
       localStorage.setItem(QUALITY_KEY, quality);
       set({ quality }); // se aplica desde la siguiente canción, sin cortar la actual
@@ -151,8 +202,9 @@ export const usePlayer = create<PlayerState>((set, get) => {
     setVolume: (v) => {
       const volume = Math.min(1, Math.max(0, v));
       if (remote()) {
+        heldVolume = { value: volume, at: Date.now() };
         set({ volume, muted: volume === 0 });
-        return command({ kind: 'volume', value: volume });
+        return dragCommand('volume', { kind: 'volume', value: volume });
       }
       localStorage.setItem(VOLUME_KEY, String(volume));
       // Subir el volumen quita el silencio, como en cualquier reproductor.
@@ -162,7 +214,11 @@ export const usePlayer = create<PlayerState>((set, get) => {
       engine.setVolume(volume, muted);
     },
     toggleMute: () => {
-      if (remote()) return command({ kind: 'volume', value: get().volume > 0 ? 0 : lastRemoteVolume });
+      if (remote()) {
+        dropDrag('volume');
+        heldVolume = null;
+        return command({ kind: 'volume', value: get().volume > 0 ? 0 : lastRemoteVolume });
+      }
       const muted = !get().muted;
       localStorage.setItem(MUTED_KEY, muted ? '1' : '0');
       set({ muted });
@@ -201,10 +257,16 @@ export const usePlayer = create<PlayerState>((set, get) => {
     applyRemote: (s) => {
       if (!remote()) return;
       if (s.volume > 0) lastRemoteVolume = s.volume;
-      set({ queue: remoteQueue(s), current: s.track, isPlaying: s.playing, positionMs: s.positionMs, durationMs: s.track?.durationMs ?? 0, volume: s.volume, muted: s.volume === 0 });
+      const now = Date.now();
+      // Un salto hecho aquí solo vale para la misma canción.
+      const positionMs = heldSeek && holding(heldSeek) && s.track?.id === get().current?.id ? heldSeek.ms + (s.playing ? now - heldSeek.at : 0) : s.positionMs;
+      const volume = heldVolume && holding(heldVolume) ? heldVolume.value : s.volume;
+      set({ queue: remoteQueue(s), current: s.track, isPlaying: s.playing, positionMs, durationMs: s.track?.durationMs ?? 0, volume, muted: volume === 0 });
     },
     leaveRemote: () => {
       if (!remote()) return;
+      dropDrag();
+      heldSeek = heldVolume = null;
       const volume = readVolume();
       const muted = readMuted();
       set({ remote: null, source: null, queue: null, current: null, isPlaying: false, positionMs: 0, durationMs: 0, volume, muted });

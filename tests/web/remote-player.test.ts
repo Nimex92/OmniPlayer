@@ -324,6 +324,47 @@ describe('el reproductor sabe si suena aquí o en otro dispositivo', () => {
     expect(statesSent()).toEqual([]);
   });
 
+  it('arrastrar la barra o el volumen en modo mando manda pocas órdenes y no salta atrás', () => {
+    const p = usePlayer.getState();
+    p.enterRemote({ deviceId: otro.id, name: otro.name, otherTab: false });
+    p.applyRemote(remoteState({ positionMs: 10_000, playing: true, volume: 0.8 }));
+    // Arrastre de 2 s: un paso cada 10 ms (200 pasos), como un deslizador de verdad.
+    for (let i = 1; i <= 200; i++) {
+      usePlayer.getState().seek(10_000 + i * 500);
+      vi.advanceTimersByTime(10);
+    }
+    for (let i = 1; i <= 200; i++) {
+      usePlayer.getState().setVolume(0.8 - i * 0.004);
+      vi.advanceTimersByTime(10);
+    }
+    vi.advanceTimersByTime(1000);
+    const seeks = commands.filter((c) => c.kind === 'seek');
+    const volumes = commands.filter((c) => c.kind === 'volume');
+    expect(seeks.length).toBeLessThanOrEqual(10);
+    expect(volumes.length).toBeLessThanOrEqual(10);
+    expect(seeks.at(-1)).toEqual({ kind: 'seek', positionMs: 110_000 });
+    expect(volumes.at(-1)?.kind === 'volume' && volumes.at(-1)?.value).toBeCloseTo(0, 5);
+    // Lo que se ve es lo que se ha puesto, no lo que decía el que suena antes de recibir la orden.
+    expect(usePlayer.getState().volume).toBeCloseTo(0, 5);
+    expect(usePlayer.getState().positionMs).toBeGreaterThanOrEqual(110_000);
+  });
+
+  it('un estado viejo que llega justo después de arrastrar no devuelve la barra atrás', () => {
+    beRemote();
+    receive({ type: 'state', deviceId: otro.id, state: remoteState({ positionMs: 10_000, playing: false, volume: 0.8 }) });
+    usePlayer.getState().seek(90_000);
+    usePlayer.getState().setVolume(0.2);
+    receive({ type: 'state', deviceId: otro.id, state: remoteState({ positionMs: 10_000, playing: false, volume: 0.8 }) });
+    vi.advanceTimersByTime(600);
+    expect(usePlayer.getState().positionMs).toBe(90_000);
+    expect(usePlayer.getState().volume).toBe(0.2);
+    // Pasado un rato, manda otra vez lo que diga el que suena.
+    vi.advanceTimersByTime(3000);
+    receive({ type: 'state', deviceId: otro.id, state: remoteState({ positionMs: 95_000, playing: false, volume: 0.3 }) });
+    expect(usePlayer.getState().positionMs).toBe(95_000);
+    expect(usePlayer.getState().volume).toBe(0.3);
+  });
+
   it('una orden next siendo el activo pasa de canción', () => {
     beActive();
     usePlayer.getState().playList(tres, 0);
