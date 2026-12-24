@@ -3,7 +3,7 @@ import { join, resolve } from 'node:path';
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { DownloadJob, Track } from '../../src/api/types.ts';
 import { makeYtdlp } from '../../server/downloads/ytdlp.ts';
-import { makeDownloader } from '../../server/downloads/queue.ts';
+import { CLIP_MIN_SCORE, makeDownloader } from '../../server/downloads/queue.ts';
 import { makeDeezer } from '../../server/recs/deezer.ts';
 import { fakeDeezer } from '../fixtures/fake-deezer.ts';
 import { offsetAt } from '../../src/api/videoSync.ts';
@@ -51,6 +51,12 @@ beforeAll(async () => {
 }, 60_000);
 
 describe('videoclips', () => {
+  it('el umbral deja fuera otras grabaciones de la misma canción (calibrado con clips reales)', () => {
+    // Reales: clips buenos 0,69–1,00; el clip original de una canción versionada (otra grabación) dio 0,50.
+    expect(CLIP_MIN_SCORE).toBeGreaterThan(0.5);
+    expect(CLIP_MIN_SCORE).toBeLessThan(0.69);
+  });
+
   it('tras descargar, busca el clip, descarta el de otra grabación por el sonido y guarda el bueno con su desfase', () => {
     const j = jobs[9401]!;
     expect(j.videoStatus).toBe('done');

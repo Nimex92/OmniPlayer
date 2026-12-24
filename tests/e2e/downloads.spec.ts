@@ -36,6 +36,33 @@ test('familia: en un artista de fuera, el play es el fragmento de 30 s y pausa l
   await expect(page).not.toHaveURL(/descargas/); // ni ve la administración
 });
 
+test('buscador: pastillas para ver todo, solo tu biblioteca o solo lo de fuera (y se recuerda)', async ({ page }) => {
+  await login(page);
+  await page.goto('/buscar?q=going%20under');
+  const main = page.getByRole('main');
+  const show = main.getByRole('radiogroup', { name: 'Mostrar' });
+  const outside = main.getByRole('list', { name: 'Canciones fuera de tu biblioteca' });
+  await expect(show.getByRole('radio', { name: 'Todo' })).toBeChecked();
+  await expect(main.getByText('No hay nada con «going under» en la biblioteca.')).toBeVisible();
+  await expect(outside).toContainText('Going Under');
+
+  await show.getByText('Fuera de tu biblioteca', { exact: true }).click();
+  await expect(show.getByRole('radio', { name: 'Fuera de tu biblioteca' })).toBeChecked();
+  await expect(outside).toContainText('Going Under');
+  await expect(main.getByText('No hay nada con «going under» en la biblioteca.')).toHaveCount(0);
+
+  // Se queda para la próxima búsqueda.
+  await page.goto('/buscar?q=bring%20me');
+  await expect(show.getByRole('radio', { name: 'Fuera de tu biblioteca' })).toBeChecked();
+  await expect(outside).toContainText('Bring Me to Life');
+
+  await show.getByText('Tu biblioteca', { exact: true }).click();
+  await expect(outside).toHaveCount(0);
+  await expect(main.getByText('No hay nada con «bring me» en la biblioteca.')).toBeVisible();
+  await show.getByText('Todo', { exact: true }).click();
+  await expect(outside).toContainText('Bring Me to Life');
+});
+
 test('admin: en el buscador, el play de una de fuera la descarga, suena y queda en la biblioteca; luego se borra', async ({ page }) => {
   await login(page);
   await page.goto('/buscar?q=going%20under');

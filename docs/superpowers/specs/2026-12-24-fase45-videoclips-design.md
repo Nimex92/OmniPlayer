@@ -82,7 +82,7 @@ descartado. Ahora la canción se compara por tramos de 10 s:
 - Cada tramo busca su desfase en el clip (−10 a +90 s). Cuenta si su correlación es ≥ 0,4, coincide (±60 ms) con un
   tramo vecino y no se aleja más de 30 s del desfase del tramo seguido más largo (eso último descarta estribillos o
   bucles que se repiten más adelante, como pasaba con «Get Lucky»).
-- `score` = parte de los tramos que cuentan; se acepta con ≥ 0,5. En la prueba (6 canciones, 18 candidatos): clips
+- `score` = parte de los tramos que cuentan; se acepta con ≥ 0,6 (era 0,5: el clip original de Nena Daconte se coló con 0,50 en la versión de Miki Martz). En la prueba (6 canciones, 18 candidatos): clips
   buenos 0,69–1,00; otras versiones o montajes 0,00–0,39; el clip de otra canción, 0,00 siempre.
 - La tabla guarda `sync` (JSON `[{atMs, offsetMs}]`, un punto por cada cambio de desfase) además de `offset_ms` (el
   primero). La API da `Track.videoSync` y la web aplica el desfase del tramo en que está la canción

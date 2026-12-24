@@ -43,8 +43,11 @@ interface Row {
 
 const SELECT = `SELECT d.*, u.name AS user_name FROM downloads d LEFT JOIN users u ON u.id = d.user_id`;
 const ACTIVE = ['queued', 'searching', 'downloading', 'tagging'];
-/** Parte de los tramos de 10 s que deben encajar para aceptar el clip (ver sync.ts). */
-export const CLIP_MIN_SCORE = 0.5;
+/**
+ * Parte de los tramos de 10 s que deben encajar para aceptar el clip (ver sync.ts). Con clips reales: los buenos dan
+ * 0,69–1,00; el clip original de una canción versionada (otra grabación con la misma estructura) dio 0,50.
+ */
+export const CLIP_MIN_SCORE = 0.6;
 
 export function makeDownloader(o: { db: DatabaseSync; config: Config; deezer: Deezer | null; ytdlp: Ytdlp | null; now?: () => number }): Downloader {
   const { db, config, deezer, ytdlp } = o;
