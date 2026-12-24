@@ -19,6 +19,8 @@ Android (Kotlin) con Android Auto sobre la misma API.
 - Guarda cada escucha (para «seguir por donde iba», historial y recomendaciones en fases siguientes).
 - **Perfil** (fase 6): cada uno cambia su nombre y su foto; las listas se pueden hacer públicas, salen en el perfil
   de su dueño y los demás las escuchan y las guardan en su biblioteca. También se buscan personas y listas.
+- **Dispositivos** (fase 7): suena un equipo por cuenta (las pestañas de un navegador cuentan como uno) y los demás
+  hacen de mando, con selector para pasar la música de uno a otro y para cambiar el nombre del equipo.
 
 ## Desarrollo
 
@@ -105,6 +107,8 @@ pierde la clave, el APK nuevo no podrá actualizar al instalado y habrá que des
    `http://omniplayer:80`. Sin Cloudflare Access delante: el inicio de sesión es el de la app (la app de Android
    usa `Bearer` y no podría pasar otra pantalla de login).
 5. En casa también responde en `https://musica.home.arpa` (Traefik).
+6. Los dispositivos usan un WebSocket en `/api/v1/devices/socket`: nginx ya lo deja pasar; Cloudflare y Traefik no
+   necesitan nada.
 
 Árbol de `DATA_DIR`: `db/omniplayer.db` (SQLite, WAL), `cache/transcodes/` (versiones AAC, máx. 20 GB),
 `cache/covers/` (miniaturas), `uploads/` (subidas a medias; se borran a los 7 días), `avatars/` (fotos de perfil; entran en la copia de
