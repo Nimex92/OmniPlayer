@@ -50,3 +50,38 @@ describe('escuchas', () => {
     expect((await t.request('/api/v1/plays', { method: 'POST', json: { trackId, startedAt: Date.now(), client: 'web' } })).status).toBe(401);
   });
 });
+
+describe('clientPlayId (app de Android)', () => {
+  const post = (token: string, json: Record<string, unknown>) =>
+    t.request('/api/v1/plays', { method: 'POST', token, json: { trackId, startedAt: 1_700_000_000_000, client: 'android', ...json } });
+
+  it('el mismo id dos veces es una sola escucha', async () => {
+    const u = await t.createUser();
+    const a = (await (await post(u.token, { clientPlayId: 'a1', msPlayed: 30_000 })).json()) as { id: number };
+    const b = (await (await post(u.token, { clientPlayId: 'a1', msPlayed: 61_000, completed: true })).json()) as { id: number };
+    expect(b.id).toBe(a.id);
+    expect((t.db.prepare('SELECT count(*) AS n FROM plays WHERE user_id = ?').get(u.id) as { n: number }).n).toBe(1);
+    expect(t.db.prepare('SELECT ms_played, completed, client FROM plays WHERE id = ?').get(a.id)).toEqual({ ms_played: 61_000, completed: 1, client: 'android' });
+  });
+
+  it('otro usuario con el mismo id no choca', async () => {
+    const a = await t.createUser();
+    const b = await t.createUser();
+    const ra = (await (await post(a.token, { clientPlayId: 'x-1' })).json()) as { id: number };
+    const rb = (await (await post(b.token, { clientPlayId: 'x-1' })).json()) as { id: number };
+    expect(rb.id).not.toBe(ra.id);
+    expect((t.db.prepare('SELECT count(*) AS n FROM plays WHERE client_play_id = ?').get('x-1') as { n: number }).n).toBe(2);
+  });
+
+  it('sin clientPlayId, como siempre', async () => {
+    const u = await t.createUser();
+    await post(u.token, {});
+    await post(u.token, {});
+    expect((t.db.prepare('SELECT count(*) AS n FROM plays WHERE user_id = ?').get(u.id) as { n: number }).n).toBe(2);
+  });
+
+  it('un clientPlayId raro se rechaza', async () => {
+    const u = await t.createUser();
+    expect((await post(u.token, { clientPlayId: '../x' })).status).toBe(400);
+  });
+});

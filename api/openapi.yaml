@@ -415,6 +415,9 @@ paths:
                 trackId: { type: string }
                 startedAt: { type: integer, description: ms desde 1970 }
                 client: { type: string, description: 'web, android, android-auto…', default: web }
+                clientPlayId: { type: string, minLength: 1, maxLength: 64, pattern: '^[\w-]+$', description: 'Id generado por el cliente: reenviar el mismo (mismo usuario) devuelve la misma escucha sin duplicarla; ms_played se queda con el máximo y completed con el «o» de ambos' }
+                msPlayed: { type: integer, minimum: 0, description: Milisegundos escuchados (por defecto 0) }
+                completed: { type: boolean, description: Escuchada entera (por defecto false) }
       responses:
         '200': { description: OK, content: { application/json: { schema: { type: object, properties: { id: { type: integer } } } } } }
         '404': { $ref: '#/components/responses/NotFound' }

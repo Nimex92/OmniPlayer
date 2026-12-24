@@ -202,6 +202,9 @@ const MIGRATIONS = [
        lower(COALESCE(o.album_artist, t.album_artist, o.artist, t.artist, '')) AS artist_key,
        lower(COALESCE(o.album_artist, t.album_artist, o.artist, t.artist, '')) || char(31) || lower(COALESCE(o.album, t.album, '')) AS album_key
      FROM tracks t LEFT JOIN track_overrides o ON o.track_id = t.id;`,
+  // Fase 5: la app de Android reenvía escuchas pendientes; `client_play_id` (lo genera el cliente) evita duplicarlas.
+  `ALTER TABLE plays ADD COLUMN client_play_id TEXT;
+   CREATE UNIQUE INDEX plays_client ON plays(user_id, client_play_id) WHERE client_play_id IS NOT NULL;`,
 ];
 
 export function openDatabase(path: string): DatabaseSync {
