@@ -28,6 +28,7 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import dev.nimex.omniplayer.AppGraph
 import dev.nimex.omniplayer.api.User
+import dev.nimex.omniplayer.session.SessionState
 import dev.nimex.omniplayer.ui.components.OmniIcons
 import dev.nimex.omniplayer.ui.login.serverLabel
 import dev.nimex.omniplayer.ui.player.MiniPlayer
@@ -35,6 +36,9 @@ import dev.nimex.omniplayer.ui.player.PlayDecision
 import dev.nimex.omniplayer.ui.player.decidePlay
 import dev.nimex.omniplayer.ui.theme.OmniColors
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.io.IOException
 import java.time.LocalTime
@@ -66,6 +70,17 @@ fun OmniRoot(graph: AppGraph, player: PlayerConnection, user: User) {
         graph.likes.refresh()
     }
 
+    // La cuenta sale de la sesión: si se cambia el nombre o la foto, Inicio y el perfil se enteran.
+    val server = remember(graph) { serverLabel(graph.session.server()?.toString().orEmpty()) }
+    val account = remember(graph, server) {
+        graph.session.state
+            .map { (it as? SessionState.LoggedIn)?.user?.let { u -> Account(u.id, u.name, u.email, server, u.avatarVersion) } }
+            .stateIn(
+                graph.appScope, SharingStarted.Eagerly,
+                Account(user.id, user.name, user.email, server, user.avatarVersion),
+            )
+    }
+
     val deps = remember(graph, player) {
         UiDeps(
             api = graph.api,
@@ -94,7 +109,20 @@ fun OmniRoot(graph: AppGraph, player: PlayerConnection, user: User) {
             likeToggle = { id, liked -> graph.appScope.launch { graph.likes.set(id, liked) } },
             appScope = graph.appScope,
             logout = { graph.appScope.launch { graph.session.logout() } },
-            account = Account(user.name, user.email, serverLabel(graph.session.server()?.toString().orEmpty())),
+            account = account,
+            avatarUrl = { id, version ->
+                try {
+                    graph.api.avatarUrl(id, version).toString()
+                } catch (e: IOException) {
+                    null
+                }
+            },
+            onProfileChanged = { p ->
+                graph.appScope.launch {
+                    val current = (graph.session.state.value as? SessionState.LoggedIn)?.user ?: return@launch
+                    graph.session.updateUser(current.copy(name = p.name, avatarVersion = p.avatarVersion))
+                }
+            },
         )
     }
 

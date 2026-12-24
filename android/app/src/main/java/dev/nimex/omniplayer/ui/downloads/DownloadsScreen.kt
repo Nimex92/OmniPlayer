@@ -2,7 +2,6 @@ package dev.nimex.omniplayer.ui.downloads
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -14,10 +13,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -33,29 +29,25 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
-import dev.nimex.omniplayer.ui.Account
 import dev.nimex.omniplayer.ui.LocalDeps
 import dev.nimex.omniplayer.ui.components.BackBar
 import dev.nimex.omniplayer.ui.components.ConfirmDialog
 import dev.nimex.omniplayer.ui.components.Cover
-import dev.nimex.omniplayer.ui.components.LogoutConfirmDialog
 import dev.nimex.omniplayer.ui.components.SectionTitle
 import dev.nimex.omniplayer.ui.components.formatBytes
 import dev.nimex.omniplayer.ui.theme.OmniColors
-import dev.nimex.omniplayer.ui.theme.OmniGradient
 
-private enum class Confirm { REMOVE_ALL, LOGOUT }
+private enum class Confirm { REMOVE_ALL }
 
 /** Descargas y ajustes. */
 @Composable
 fun DownloadsScreen(onBack: () -> Unit, onOpenDownloaded: (String) -> Unit) {
     val deps = LocalDeps.current
-    val vm: DownloadsViewModel = viewModel { DownloadsViewModel(deps.downloads, deps.offline, deps.messages, deps.logout) }
+    val vm: DownloadsViewModel = viewModel { DownloadsViewModel(deps.downloads, deps.offline, deps.messages) }
     val s by vm.state.collectAsStateWithLifecycle()
     var confirm by rememberSaveable { mutableStateOf<Confirm?>(null) }
     val sum = s.summary
@@ -150,19 +142,7 @@ fun DownloadsScreen(onBack: () -> Unit, onOpenDownloaded: (String) -> Unit) {
                 ) { Text("Quitar todas las descargas") }
             }
         }
-        item(key = "cuenta") {
-            Column {
-                SectionTitle("Tu cuenta")
-                deps.account?.let { AccountRow(it) }
-                Spacer(Modifier.height(12.dp))
-                Button(
-                    onClick = { confirm = Confirm.LOGOUT },
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = OmniColors.Plum3, contentColor = OmniColors.Fog),
-                ) { Text("Cerrar sesión", fontWeight = FontWeight.SemiBold) }
-                Spacer(Modifier.height(32.dp))
-            }
-        }
+        item(key = "fin") { Spacer(Modifier.height(32.dp)) }
     }
 
     when (confirm) {
@@ -173,46 +153,6 @@ fun DownloadsScreen(onBack: () -> Unit, onOpenDownloaded: (String) -> Unit) {
             onConfirm = vm::removeAll,
             onDismiss = { confirm = null },
         )
-        Confirm.LOGOUT -> LogoutConfirmDialog(
-            downloadedBytes = sum.bytes,
-            onConfirm = vm::logout,
-            onDismiss = { confirm = null },
-        )
         null -> Unit
-    }
-}
-
-/** La inicial en el círculo de la marca, el nombre y, debajo, el correo y el servidor. */
-@Composable
-private fun AccountRow(account: Account) {
-    Row(
-        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(
-            Modifier.size(44.dp).clip(CircleShape).background(OmniGradient),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(
-                (account.name.trim().ifEmpty { account.email }).take(1).uppercase(),
-                color = OmniColors.Fog,
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold,
-            )
-        }
-        Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f)) {
-            if (account.name.isNotBlank()) {
-                Text(account.name, color = OmniColors.Fog, style = MaterialTheme.typography.titleMedium, maxLines = 1,
-                    overflow = TextOverflow.Ellipsis)
-            }
-            Text(
-                listOf(account.email, account.server).filter { it.isNotBlank() }.joinToString(" · "),
-                color = OmniColors.Haze,
-                style = MaterialTheme.typography.bodySmall,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
     }
 }

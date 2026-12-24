@@ -8,6 +8,8 @@ import android.graphics.Paint
 import android.graphics.Shader
 import android.net.Uri
 import androidx.activity.ComponentActivity
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
@@ -16,7 +18,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
 import androidx.media3.common.Player
 import androidx.test.core.app.ApplicationProvider
 import coil3.ImageLoader
@@ -84,7 +86,10 @@ private class SampleLibrary : LibraryApi {
     override suspend fun likedIds() = setOf("t1", "t7")
     override suspend fun like(trackId: String) = Unit
     override suspend fun unlike(trackId: String) = Unit
-    override suspend fun playlists() = listOf(Playlist("pl1", "Para correr", 3, 600_000, listOf("t9"), 1, 1))
+    override suspend fun playlists() = listOf(
+        Playlist("pl1", "Para correr", 3, 600_000, listOf("t9"), 1, 1, isPublic = true),
+        Playlist("pl2", "Solo para mí", 2, 400_000, listOf("t1"), 1, 1),
+    )
     override suspend fun playlist(id: String): PlaylistDetail = throw IOException("no usada")
     override suspend fun albums(offset: Int, limit: Int, sort: String) = albums
     override suspend fun album(id: String) = albums.first { it.id == id } to tracks.filter { it.albumId == id }
@@ -96,13 +101,14 @@ private class SampleLibrary : LibraryApi {
     override suspend fun setPlaylistPublic(id: String, isPublic: Boolean): Playlist = throw IOException("no usada")
     override suspend fun savePlaylist(id: String) = Unit
     override suspend fun unsavePlaylist(id: String) = Unit
-    override suspend fun myProfile(): MyProfile = MyProfile("u1", "Ana", "ana@x.org", null, 0, 0)
+    override suspend fun myProfile(): MyProfile = MyProfile("u1", "Lucía Prieto", "lucia@example.com", null, 1, 42)
     override suspend fun userProfile(id: String): UserProfile = UserProfile(id, "Ana", null, 0)
     override suspend fun updateName(name: String): MyProfile = MyProfile("u1", name, "ana@x.org", null, 0, 0)
     override suspend fun uploadAvatar(bytes: ByteArray, mimeType: String): MyProfile = myProfile()
     override suspend fun removeAvatar(): MyProfile = myProfile()
-    override suspend fun topArtists(): List<TopArtist> = emptyList()
-    override suspend fun topTracks(): List<Track> = emptyList()
+    override suspend fun topArtists(): List<TopArtist> =
+        listOf(TopArtist("ar1", "Marea Alta", "t1", 12), TopArtist("ar3", "Clara Bruma", "t7", 7))
+    override suspend fun topTracks(): List<Track> = byId("t1", "t7", "t9")
 }
 
 /** Reproductor falso: apunta la cola y la «pone a sonar». */
@@ -182,13 +188,17 @@ class ScreensTest {
         return Uri.fromFile(f).toString()
     }
 
-    private fun deps() = UiDeps(
-        api = library, connectivity = net, offline = offline, downloads = downloads, likes = likes,
+    private val loggedOut = mutableListOf<Unit>()
+
+    private fun deps(api: LibraryApi = library, connectivity: dev.nimex.omniplayer.playback.Connectivity = net) = UiDeps(
+        api = api, connectivity = connectivity, offline = offline, downloads = downloads, likes = likes,
         messages = messages, player = player, coverUrl = ::coverFile,
         play = { tracks, start, shuffle, _ -> player.playQueue(tracks, start, shuffle) },
         likeToggle = { _, _ -> }, appScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Unconfined),
-        logout = {},
-        account = Account("Lucía Prieto", "lucia@example.com", "musica.example"),
+        logout = { loggedOut += Unit },
+        account = MutableStateFlow(Account("u1", "Lucía Prieto", "lucia@example.com", "musica.example")),
+        avatarUrl = { _, _ -> null },
+        onProfileChanged = {},
     )
 
     private fun waitFor(text: String) = compose.waitUntil(5_000) {
@@ -249,10 +259,50 @@ class ScreensTest {
         )
         compose.onNodeWithContentDescription("Descargas y ajustes").performClick()
         waitFor("Descargar también con datos")
-        compose.onNodeWithText("Tu cuenta").performScrollTo()
-        compose.onNodeWithText("Lucía Prieto").assertExists()
-        compose.onNodeWithText("lucia@example.com · musica.example").assertExists()
+        compose.onAllNodes(hasText("Tu cuenta")).assertCountEquals(0)
+        compose.onAllNodes(hasText("Cerrar sesión")).assertCountEquals(0)
         shot("descargas")
+    }
+
+    @Test
+    fun inicioTieneElAtajoAlPerfil() {
+        compose.setContent { OmniTheme { OmniShell(deps(), userName = "Lucía Prieto") } }
+        waitFor("Tu mix")
+        compose.onNodeWithContentDescription("Tu perfil").assertExists()
+    }
+
+    @Test
+    fun perfil() {
+        compose.setContent { OmniTheme { OmniShell(deps(), userName = "Lucía Prieto") } }
+        waitFor("Tu mix")
+        compose.onNodeWithContentDescription("Tu perfil").performClick()
+        waitFor("Solo lo ves tú")
+        compose.onNodeWithText("Perfil").assertExists()
+        compose.onNodeWithTag("perfil").performScrollToNode(hasText("Cerrar sesión"))
+        compose.onNodeWithText("Cuenta").assertExists()
+        compose.onNodeWithText("Cerrar sesión").assertExists()
+        compose.onNodeWithText("lucia@example.com · musica.example").assertExists()
+        compose.onNodeWithTag("perfil").performScrollToNode(hasText("Tus artistas más escuchados este mes"))
+        shot("perfil")
+    }
+
+    @Test
+    fun perfilSinRedPermiteCerrarSesion() {
+        val off = FakeConnectivity(false)
+        compose.setContent {
+            OmniTheme { OmniShell(deps(FakeLibraryApi().apply { failing = true }, off), userName = "Lucía Prieto") }
+        }
+        compose.onNodeWithContentDescription("Tu perfil").performClick()
+        waitFor("Cuenta")
+        compose.onAllNodes(hasText("Lucía Prieto"))[0].assertExists()
+        compose.onAllNodes(hasText("Solo lo ves tú")).assertCountEquals(0)
+        compose.onNodeWithTag("perfil").performScrollToNode(hasText("Cerrar sesión"))
+        compose.onNodeWithText("Cerrar sesión").performClick()
+        compose.onAllNodes(hasText("¿Cerrar sesión?")).assertCountEquals(1)
+        val buttons = compose.onAllNodes(hasText("Cerrar sesión") and hasClickAction())
+        buttons[buttons.fetchSemanticsNodes().size - 1].performClick()
+        compose.waitForIdle()
+        assertEquals(1, loggedOut.size)
     }
 
     @Test

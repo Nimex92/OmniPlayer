@@ -24,13 +24,11 @@ data class DownloadsState(
     val missing: Int get() = (summary.total - summary.done - summary.failed).coerceAtLeast(0)
 }
 
-/** Descargas y ajustes: lo descargado, lo que falta, lo fallido, el ajuste de datos y cerrar sesión. */
+/** Descargas y ajustes: lo descargado, lo que falta, lo fallido, y el ajuste de datos. */
 class DownloadsViewModel(
     private val downloads: DownloadControls,
     offline: OfflineLibrary,
     private val messages: Messages,
-    /** Cierra la sesión fuera de esta pantalla (sigue aunque la pantalla desaparezca). */
-    private val logoutAction: () -> Unit,
 ) : ViewModel() {
     val state: StateFlow<DownloadsState> = combine(
         downloads.progress,
@@ -63,6 +61,4 @@ class DownloadsViewModel(
             }
         }
     }
-
-    fun logout() = logoutAction()
 }

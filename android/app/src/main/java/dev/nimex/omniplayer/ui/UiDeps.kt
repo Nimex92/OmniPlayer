@@ -2,6 +2,8 @@ package dev.nimex.omniplayer.ui
 
 import androidx.compose.runtime.staticCompositionLocalOf
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.StateFlow
+import dev.nimex.omniplayer.api.MyProfile
 import dev.nimex.omniplayer.api.LibraryApi
 import dev.nimex.omniplayer.api.Track
 import dev.nimex.omniplayer.data.OfflineLibrary
@@ -28,11 +30,21 @@ class UiDeps(
     val appScope: CoroutineScope,
     /** Cierra la sesión (borra las descargas). */
     val logout: () -> Unit,
-    /** Con quién se ha entrado, para «Tu cuenta» en los ajustes. */
-    val account: Account? = null,
+    /** Con quién se ha entrado (null si no hay sesión); cambia si se edita el perfil. */
+    val account: StateFlow<Account?>,
+    /** URL de la foto de una persona (null si aún no hay servidor). */
+    val avatarUrl: (userId: String, version: Long) -> String?,
+    /** Guarda en la sesión el nombre y la foto nuevos de la cuenta. */
+    val onProfileChanged: (MyProfile) -> Unit,
 )
 
-/** La cuenta con la sesión iniciada: nombre, correo y servidor (sin «https://»). */
-data class Account(val name: String, val email: String, val server: String)
+/** La cuenta con la sesión iniciada: id, nombre, correo, servidor (sin «https://») y versión de la foto. */
+data class Account(
+    val id: String,
+    val name: String,
+    val email: String,
+    val server: String,
+    val avatarVersion: Long? = null,
+)
 
 val LocalDeps = staticCompositionLocalOf<UiDeps> { error("Falta UiDeps") }

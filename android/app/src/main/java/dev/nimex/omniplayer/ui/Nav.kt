@@ -18,6 +18,8 @@ import dev.nimex.omniplayer.ui.library.LibraryScreen
 import dev.nimex.omniplayer.ui.likes.LikesScreen
 import dev.nimex.omniplayer.ui.player.PlayerScreen
 import dev.nimex.omniplayer.ui.playlist.PlaylistScreen
+import dev.nimex.omniplayer.ui.profile.ProfileScreen
+import dev.nimex.omniplayer.ui.profile.UserProfileScreen
 import dev.nimex.omniplayer.ui.search.SearchScreen
 
 object Routes {
@@ -30,10 +32,13 @@ object Routes {
     const val LIKES = "megusta"
     const val DOWNLOADS = "descargas"
     const val PLAYER = "reproductor"
+    const val PROFILE = "perfil"
+    const val USER = "persona/{id}"
 
     fun album(id: String) = "album/${Uri.encode(id)}"
     fun artist(id: String) = "artista/${Uri.encode(id)}"
     fun playlist(id: String) = "lista/${Uri.encode(id)}"
+    fun user(id: String) = "persona/${Uri.encode(id)}"
 
     /** Pestañas de la barra de abajo. */
     val TABS = listOf(HOME, SEARCH, LIBRARY)
@@ -64,6 +69,7 @@ fun OmniNavHost(
                 onOpenArtist = openArtist,
                 onOpenDownloaded = onOpenDownloaded,
                 onOpenDownloads = { nav.navigate(Routes.DOWNLOADS) },
+                onOpenProfile = { nav.navigate(Routes.PROFILE) },
             )
         }
         composable(Routes.SEARCH) { SearchScreen(onOpenAlbum = openAlbum, onOpenArtist = openArtist) }
@@ -83,6 +89,15 @@ fun OmniNavHost(
         composable(Routes.PLAYLIST) { PlaylistScreen(it.arguments?.getString("id").orEmpty(), back) }
         composable(Routes.LIKES) { LikesScreen(back) }
         composable(Routes.DOWNLOADS) { DownloadsScreen(onBack = back, onOpenDownloaded = onOpenDownloaded) }
+        composable(Routes.PROFILE) {
+            ProfileScreen(onBack = back, onOpenArtist = openArtist, onOpenPlaylist = { nav.navigate(Routes.playlist(it)) })
+        }
+        composable(Routes.USER) {
+            UserProfileScreen(
+                it.arguments?.getString("id").orEmpty(), back,
+                onOpenPlaylist = { id -> nav.navigate(Routes.playlist(id)) },
+            )
+        }
         composable(Routes.PLAYER) { PlayerScreen(onClose = back) }
     }
 }
