@@ -39,9 +39,28 @@ abstract class CollectionDao {
     @Query("SELECT * FROM collections ORDER BY addedAt")
     abstract fun all(): Flow<List<CollectionEntity>>
 
+    @Query("SELECT * FROM collections ORDER BY addedAt")
+    abstract suspend fun list(): List<CollectionEntity>
+
+    @Query("DELETE FROM collection_tracks")
+    protected abstract suspend fun deleteAllTracks()
+
+    @Query("DELETE FROM collections")
+    protected abstract suspend fun deleteAllCollections()
+
+    /** Borra todas las colecciones y sus canciones. */
+    @Transaction
+    open suspend fun deleteAll() {
+        deleteAllTracks()
+        deleteAllCollections()
+    }
+
     @Query("SELECT COUNT(*) > 0 FROM collections WHERE `key` = :key")
     abstract fun isMarked(key: String): Flow<Boolean>
 }
+
+/** Progreso de las descargas: canciones ya bajadas de las `total` marcadas, lo que ocupan y cuántas fallaron. */
+data class DownloadSummary(val done: Int, val total: Int, val bytes: Long, val failed: Int)
 
 @Dao
 interface FileDao {
@@ -56,8 +75,29 @@ interface FileDao {
     )
     suspend fun orphans(): List<FileEntity>
 
+    /** Filas de archivos (en cualquier estado: a medias, fallidos o descargados) que ninguna colección pide ya. */
+    @Query("SELECT * FROM files WHERE trackId NOT IN (SELECT trackId FROM collection_tracks)")
+    suspend fun unneeded(): List<FileEntity>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(file: FileEntity)
+
+    @Query("DELETE FROM files WHERE trackId = :id")
+    suspend fun delete(id: String)
+
+    @Query("DELETE FROM files")
+    suspend fun deleteAll()
+
+    /** Resumen de lo marcado para escuchar sin conexión; se actualiza solo al cambiar las tablas. */
+    @Query(
+        "SELECT (SELECT COUNT(*) FROM files WHERE state = 'done' " +
+            "AND trackId IN (SELECT trackId FROM collection_tracks)) AS done, " +
+            "(SELECT COUNT(DISTINCT trackId) FROM collection_tracks) AS total, " +
+            "(SELECT COALESCE(SUM(bytes), 0) FROM files WHERE state = 'done') AS bytes, " +
+            "(SELECT COUNT(*) FROM files WHERE state = 'failed' " +
+            "AND trackId IN (SELECT trackId FROM collection_tracks)) AS failed",
+    )
+    fun summary(): Flow<DownloadSummary>
 
     @Query("SELECT * FROM files WHERE trackId = :id")
     suspend fun byTrack(id: String): FileEntity?
@@ -104,6 +144,10 @@ interface PlaybackDao {
 abstract class TrackDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     abstract suspend fun upsertAll(tracks: List<TrackEntity>)
+
+    /** Borra los datos de las canciones que ninguna colección pide ya. */
+    @Query("DELETE FROM tracks WHERE id NOT IN (SELECT trackId FROM collection_tracks)")
+    abstract suspend fun deleteUnneeded()
 
     @Query(
         "SELECT * FROM tracks WHERE id IN (SELECT trackId FROM files WHERE state = 'done') " +

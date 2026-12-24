@@ -3,9 +3,14 @@ package dev.nimex.omniplayer
 import android.content.Context
 import androidx.datastore.preferences.preferencesDataStore
 import androidx.media3.datasource.DataSource
+import androidx.work.WorkManager
 import dev.nimex.omniplayer.api.OmniApi
 import dev.nimex.omniplayer.data.OmniDatabase
 import dev.nimex.omniplayer.data.wipe
+import dev.nimex.omniplayer.downloads.DownloadSettings
+import dev.nimex.omniplayer.downloads.Downloader
+import dev.nimex.omniplayer.downloads.Downloads
+import dev.nimex.omniplayer.downloads.OmniWorkerFactory
 import dev.nimex.omniplayer.playback.AndroidConnectivity
 import dev.nimex.omniplayer.playback.Connectivity
 import dev.nimex.omniplayer.playback.PlayReporter
@@ -24,6 +29,9 @@ import java.util.concurrent.TimeUnit
 
 private val Context.sessionDataStore by preferencesDataStore(name = "session")
 
+/** Ajustes de descarga: archivo propio, no son datos de la cuenta. */
+private val Context.downloadSettingsDataStore by preferencesDataStore(name = "download_settings")
+
 /** Creación manual de dependencias (sin Hilt). */
 class AppGraph(context: Context) {
     private val appContext = context.applicationContext
@@ -35,12 +43,14 @@ class AppGraph(context: Context) {
     val db: OmniDatabase by lazy { OmniDatabase.create(appContext) }
 
     /**
-     * Limpieza local al cerrar sesión, en orden. Primero se olvida lo que el reproductor tiene en memoria y luego
-     * se borra la base de datos. Las siguientes tareas añaden aquí los archivos descargados (Tarea 7).
+     * Limpieza local al cerrar sesión, en orden. Primero se olvida lo que el reproductor tiene en memoria, luego se
+     * cancelan las descargas y se borra la carpeta de música entera (no depende de las filas de la base de datos) y
+     * por último se borra la base de datos.
      */
     private val logoutCleanups: List<suspend () -> Unit> = listOf(
         { playReporter.reset() },
         { playbackSync.reset() },
+        { downloads.removeAll() },
         { db.wipe() },
     )
 
@@ -97,6 +107,22 @@ class AppGraph(context: Context) {
             active = ::hasAccount,
         )
     }
+
+    val workManager: WorkManager by lazy { WorkManager.getInstance(appContext) }
+
+    val downloadSettings: DownloadSettings by lazy { DownloadSettings(appContext.downloadSettingsDataStore) }
+
+    /** Colecciones para escuchar sin conexión y sus archivos en `<filesDir>/music/`. */
+    val downloads: Downloads by lazy {
+        Downloads(db, api, workManager, downloadSettings, appContext.filesDir, canWrite = ::hasAccount)
+    }
+
+    val downloader: Downloader by lazy {
+        Downloader(db, api, httpClient, { session.token() }, appContext.filesDir, canWrite = ::hasAccount)
+    }
+
+    /** WorkManager crea los trabajos de descarga con estas dependencias (ver `OmniApp`). */
+    val workerFactory: OmniWorkerFactory = OmniWorkerFactory({ downloader }, { downloads })
 
     val playbackSync: PlaybackSync by lazy {
         PlaybackSync(api, db.playback(), connectivity, System::currentTimeMillis, active = ::hasAccount)

@@ -105,6 +105,7 @@ class OmniApi(
     suspend fun artist(id: String): Pair<Artist, List<Album>> =
         get("artists/$id", ArtistEnv.serializer()).let { it.artist to it.albums }
 
+    suspend fun track(id: String): Track = get("tracks/$id", Track.serializer())
     suspend fun artistTop(id: String): List<Track> = get("artists/$id/top", TracksEnv.serializer()).tracks
     suspend fun search(q: String): SearchResult = get("search", SearchResult.serializer(), query = mapOf("q" to q))
     suspend fun playback(): PlaybackState? = get("me/playback", PlaybackEnv.serializer()).playback
