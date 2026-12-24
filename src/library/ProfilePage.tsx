@@ -54,10 +54,31 @@ export function MyProfilePage() {
   const tracks = useTopTracks('30d');
   const lists = usePlaylists();
   const [editing, setEditing] = useState(false);
-  if (q.isPending) return <Loading />;
-  if (q.isError) return <Problem error={q.error} />;
   const p = q.data;
   const top = (tracks.data ?? []).slice(0, 10);
+  const account = (
+    <section className="mt-10">
+      <h2 className="mb-2 text-2xl font-bold">Cuenta</h2>
+      <dl className="mb-4 grid grid-cols-[auto_1fr] gap-x-6 gap-y-1 text-sm">
+        <dt className="text-haze">Correo</dt>
+        <dd>{user?.email}</dd>
+        <dt className="text-haze">Servidor</dt>
+        <dd>{window.location.host}</dd>
+      </dl>
+      <button type="button" onClick={logout} disabled={!user} className={`${secondaryButton} ${btnMd}`}>
+        Cerrar sesión
+      </button>
+    </section>
+  );
+  // Aunque el perfil no cargue, la cuenta (y salir) sigue a mano: en el móvil no hay otro sitio.
+  if (!p) {
+    return (
+      <article>
+        {q.isError ? <Problem error={q.error} /> : <Loading />}
+        {account}
+      </article>
+    );
+  }
   return (
     <article>
       <Head person={p} line={profileLine(p.publicPlaylistCount, p.playsThisMonth)}>
@@ -83,18 +104,7 @@ export function MyProfilePage() {
         </section>
       )}
       <PublicLists own lists={(lists.data ?? []).filter((l) => l.isPublic)} />
-      <section className="mt-10">
-        <h2 className="mb-2 text-2xl font-bold">Cuenta</h2>
-        <dl className="mb-4 grid grid-cols-[auto_1fr] gap-x-6 gap-y-1 text-sm">
-          <dt className="text-haze">Correo</dt>
-          <dd>{p.email}</dd>
-          <dt className="text-haze">Servidor</dt>
-          <dd>{window.location.host}</dd>
-        </dl>
-        <button type="button" onClick={logout} disabled={!user} className={`${secondaryButton} ${btnMd}`}>
-          Cerrar sesión
-        </button>
-      </section>
+      {account}
       {editing && <EditProfileDialog profile={p} onClose={() => setEditing(false)} />}
     </article>
   );

@@ -93,8 +93,14 @@ export function PlaylistPage() {
       </Wash>
       {!tracks.length && (
         <div className="py-4">
-          <p className="font-bold">Esta lista está vacía</p>
-          <p className="mt-1 text-haze">Añade canciones desde el menú ⋯ de cualquier canción o álbum.</p>
+          {mine ? (
+            <>
+              <p className="font-bold">Esta lista está vacía</p>
+              <p className="mt-1 text-haze">Añade canciones desde el menú ⋯ de cualquier canción o álbum.</p>
+            </>
+          ) : (
+            <p className="text-haze">Esta lista está vacía.</p>
+          )}
         </div>
       )}
       {tracks.length > 0 && <TrackList tracks={tracks} showAlbum playlist={mine ? p : undefined} source={source} />}

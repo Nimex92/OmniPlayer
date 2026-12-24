@@ -132,7 +132,10 @@ class Downloads(
                     } catch (e: UnauthorizedException) {
                         throw e
                     } catch (e: ApiException) {
-                        if (e.status == 404 && canWrite()) db.collections().delete(c.key)
+                        // Una lista solo se quita con el 404 propio de las listas; el «No existe.» genérico de un
+                        // servidor antiguo sin la ruta cuenta como fallo pasajero.
+                        val gone = e.status == 404 && (!c.key.startsWith("playlist:") || e.message == LIST_GONE)
+                        if (gone && canWrite()) db.collections().delete(c.key)
                         continue
                     }
                     if (!canWrite()) return
@@ -253,6 +256,8 @@ class Downloads(
     }
 
     companion object {
+        /** Mensaje del 404 de una lista que ya no existe o ya no es visible (el servidor antiguo responde «No existe.»). */
+        const val LIST_GONE = "No existe esa lista."
         const val DOWNLOAD_WORK = "descargas"
         const val SYNC_WORK = "descargas-sincronizar"
         const val MUSIC_DIR = "music"
