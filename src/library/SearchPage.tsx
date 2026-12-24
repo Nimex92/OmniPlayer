@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { Play } from 'lucide-react';
 import { useRecentlyAdded, useSearch, tracksOfAlbums } from './queries.ts';
-import { AlbumCard, ArtistCard, Shelf } from './Cards.tsx';
+import { AlbumCard, ArtistCard, PersonCard, PlaylistCard, Shelf } from './Cards.tsx';
 import { TrackList } from './TrackList.tsx';
 import { Cover } from './Cover.tsx';
 import { Problem } from '../ui/States.tsx';
@@ -109,7 +109,8 @@ export function SearchPage() {
   const r = useSearch(scope === 'outside' ? '' : q);
   const lib = scope !== 'outside'; // solo lo de fuera: ni se pide ni se enseña lo tuyo
   const added = useRecentlyAdded(12);
-  const empty = r.data && !r.data.artists.length && !r.data.albums.length && !r.data.tracks.length;
+  const empty = r.data && !r.data.artists.length && !r.data.albums.length && !r.data.tracks.length && !r.data.people.length && !r.data.playlists.length;
+  const meId = useSession().user?.id;
   const top = r.data && (r.data.artists[0] ? { artist: r.data.artists[0] } : r.data.albums[0] ? { album: r.data.albums[0] } : null);
   return (
     <section>
@@ -160,6 +161,20 @@ export function SearchPage() {
             <Shelf title="Álbumes" label="Álbumes">
               {r.data.albums.map((a) => (
                 <AlbumCard key={a.id} album={a} subtitle={[a.year, a.artist].filter(Boolean).join(' • ')} />
+              ))}
+            </Shelf>
+          )}
+          {r.data.people.length > 0 && (
+            <Shelf title="Personas" label="Personas">
+              {r.data.people.map((p) => (
+                <PersonCard key={p.id} person={p} to={p.id === meId ? '/perfil' : `/perfil/${p.id}`} />
+              ))}
+            </Shelf>
+          )}
+          {r.data.playlists.length > 0 && (
+            <Shelf title="Listas" label="Listas">
+              {r.data.playlists.map((p) => (
+                <PlaylistCard key={p.id} playlist={p} showOwner />
               ))}
             </Shelf>
           )}

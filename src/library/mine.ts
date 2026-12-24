@@ -8,6 +8,7 @@ import { toast } from '../ui/Toast.tsx';
 const LIKES = ['me', 'likes'] as const;
 const LIKED_TRACKS = ['me', 'likes', 'tracks'] as const;
 const PLAYLISTS = ['me', 'playlists'] as const;
+const SAVED = ['me', 'saved-playlists'] as const;
 const playlistKey = (id: string) => ['me', 'playlists', id] as const;
 
 export const useLikedIds = () =>
@@ -41,7 +42,9 @@ export function useToggleLike() {
 export const usePlaylists = () => useQuery({ queryKey: PLAYLISTS, queryFn: async () => (await api<{ items: Playlist[] }>('/me/playlists')).items });
 
 export const usePlaylist = (id: string) =>
-  useQuery({ queryKey: playlistKey(id), queryFn: async () => (await api<{ playlist: PlaylistDetail }>(`/me/playlists/${id}`)).playlist });
+  useQuery({ queryKey: playlistKey(id), queryFn: async () => (await api<{ playlist: PlaylistDetail }>(`/playlists/${id}`)).playlist });
+
+export const useSavedPlaylists = () => useQuery({ queryKey: SAVED, queryFn: async () => (await api<{ items: Playlist[] }>('/me/saved-playlists')).items });
 
 /** «Mi lista n.º N», con el primer número libre. */
 export function nextPlaylistName(existing: Playlist[] = []): string {
@@ -56,7 +59,7 @@ export function usePlaylistActions() {
   const qc = useQueryClient();
   const refresh = (p?: PlaylistDetail) => {
     if (p) qc.setQueryData(playlistKey(p.id), p);
-    return qc.invalidateQueries({ queryKey: PLAYLISTS, exact: true });
+    return Promise.all([qc.invalidateQueries({ queryKey: PLAYLISTS, exact: true }), qc.invalidateQueries({ queryKey: SAVED }), qc.invalidateQueries({ queryKey: ['me', 'profile'] })]);
   };
   const create = async (name?: string) => {
     const lists = qc.getQueryData<Playlist[]>(PLAYLISTS) ?? (await api<{ items: Playlist[] }>('/me/playlists')).items;
@@ -99,5 +102,23 @@ export function usePlaylistActions() {
     await refresh();
     toast('Lista borrada');
   };
-  return { create, addTracks, removeEntry, move, rename, remove };
+  const setPublic = async (id: string, isPublic: boolean) => {
+    await api(`/me/playlists/${id}`, { method: 'PATCH', json: { isPublic } });
+    await qc.invalidateQueries({ queryKey: playlistKey(id) });
+    await refresh();
+    toast(isPublic ? 'Ahora la lista es pública' : 'Ahora la lista es privada');
+  };
+  const save = async (p: Playlist) => {
+    await api(`/me/saved-playlists/${p.id}`, { method: 'PUT' });
+    await qc.invalidateQueries({ queryKey: playlistKey(p.id) });
+    await refresh();
+    toast('Guardada en tu biblioteca');
+  };
+  const unsave = async (p: Playlist) => {
+    await api(`/me/saved-playlists/${p.id}`, { method: 'DELETE' });
+    await qc.invalidateQueries({ queryKey: playlistKey(p.id) });
+    await refresh();
+    toast('Quitada de tu biblioteca');
+  };
+  return { create, addTracks, removeEntry, move, rename, remove, setPublic, save, unsave };
 }

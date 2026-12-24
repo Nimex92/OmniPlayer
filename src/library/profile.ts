@@ -20,6 +20,7 @@ export function useProfileActions() {
   };
   const rename = async (name: string) => save((await api<{ profile: MyProfile }>('/me/profile', { method: 'PATCH', json: { name } })).profile);
   const uploadAvatar = async (file: File) => {
+    if (!file.type) throw new Error('Usa una foto JPEG, PNG, WebP o GIF.');
     if (file.size > MAX_AVATAR) throw new Error('La foto no puede pasar de 10 MB.');
     save((await api<{ profile: MyProfile }>('/me/avatar', { method: 'PUT', body: file, headers: { 'content-type': file.type } })).profile);
   };

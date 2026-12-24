@@ -1,11 +1,13 @@
 import type { ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { Play } from 'lucide-react';
-import type { Album, Artist, Person } from '../api/types.ts';
+import type { Album, Artist, Person, Playlist } from '../api/types.ts';
 import { usePlayer } from '../player/store.ts';
 import { tracksOfAlbums } from './queries.ts';
 import { Avatar } from '../ui/Avatar.tsx';
 import { Cover } from './Cover.tsx';
+import { PlaylistCover } from './PlaylistCover.tsx';
+import { plural } from '../ui/format.ts';
 
 /** Tarjeta de álbum: portada, título y una línea debajo. Al pasar el ratón, ▶ lo pone a sonar sin abrirlo. */
 export function AlbumCard({ album: a, subtitle }: { album: Album; subtitle?: string }) {
@@ -52,6 +54,17 @@ export function PersonCard({ person, to }: { person: Person; to: string }) {
       <Avatar person={person} className="aspect-square w-full text-5xl shadow-[0_8px_24px_rgb(0_0_0/0.45)]" />
       <span className="mt-2 block truncate font-semibold">{person.name}</span>
       <span className="block truncate text-sm text-haze">Perfil</span>
+    </Link>
+  );
+}
+
+/** Tarjeta de lista: mosaico de portadas, nombre y «de <nombre>» (o el número de canciones). */
+export function PlaylistCard({ playlist: p, showOwner = false }: { playlist: Playlist; showOwner?: boolean }) {
+  return (
+    <Link to={`/listas/${p.id}`} className="block rounded-md transition-colors md:p-3 md:hover:bg-plum-2">
+      <PlaylistCover trackIds={p.coverTrackIds} className="w-full rounded-md shadow-[0_8px_24px_rgb(0_0_0/0.45)]" />
+      <span className="mt-2 block truncate font-semibold">{p.name}</span>
+      <span className="block truncate text-sm text-haze">{showOwner ? `de ${p.owner.name}` : plural(p.trackCount, 'canción', 'canciones')}</span>
     </Link>
   );
 }

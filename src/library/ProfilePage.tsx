@@ -1,15 +1,14 @@
 import { useState, type ReactNode } from 'react';
-import { Link, Navigate, useParams } from 'react-router-dom';
+import { Navigate, useParams } from 'react-router-dom';
 import type { Person, Playlist } from '../api/types.ts';
 import { useSession } from '../auth/useSession.ts';
 import { Avatar } from '../ui/Avatar.tsx';
 import { btnMd, secondaryButton } from '../ui/Field.tsx';
 import { plural, profileLine } from '../ui/format.ts';
 import { Loading, Problem } from '../ui/States.tsx';
-import { ArtistCard, Shelf } from './Cards.tsx';
+import { ArtistCard, PlaylistCard, Shelf } from './Cards.tsx';
 import { EditProfileDialog } from './EditProfileDialog.tsx';
 import { usePlaylists } from './mine.ts';
-import { PlaylistCover } from './PlaylistCover.tsx';
 import { useMyProfile, useUserProfile } from './profile.ts';
 import { useTopArtists, useTopTracks } from './recs.ts';
 import { TrackList } from './TrackList.tsx';
@@ -28,7 +27,7 @@ function Head({ person, line, children }: { person: Person; line: string; childr
   );
 }
 
-/** Listas públicas de una persona (sencillo: portada, nombre y número de canciones). */
+/** Listas públicas de una persona. */
 function PublicLists({ lists, own = false }: { lists: Playlist[]; own?: boolean }) {
   return (
     <section className="mt-8">
@@ -37,11 +36,7 @@ function PublicLists({ lists, own = false }: { lists: Playlist[]; own?: boolean 
       <ul aria-label="Listas públicas" className="grid grid-cols-[repeat(auto-fill,minmax(9rem,1fr))] gap-3">
         {lists.map((p) => (
           <li key={p.id}>
-            <Link to={`/listas/${p.id}`} className="block rounded-md transition-colors md:p-3 md:hover:bg-plum-2">
-              <PlaylistCover trackIds={p.coverTrackIds} className="w-full rounded-md" />
-              <span className="mt-2 block truncate font-semibold">{p.name}</span>
-              <span className="block truncate text-sm text-haze">{plural(p.trackCount, 'canción', 'canciones')}</span>
-            </Link>
+            <PlaylistCard playlist={p} />
           </li>
         ))}
       </ul>
@@ -70,14 +65,16 @@ export function MyProfilePage() {
           Editar perfil
         </button>
       </Head>
-      <div className="mt-8">
-        <Shelf title="Tus artistas más escuchados este mes" label="Tus artistas más escuchados este mes">
-          {(artists.data ?? []).map((a) => (
-            <ArtistCard key={a.id} artist={a} subtitle={plural(a.plays, 'escucha', 'escuchas')} />
-          ))}
-        </Shelf>
-        {artists.data && artists.data.length > 0 && <Private />}
-      </div>
+      {artists.data && artists.data.length > 0 && (
+        <div className="mt-8">
+          <Shelf title="Tus artistas más escuchados este mes" label="Tus artistas más escuchados este mes">
+            {artists.data.map((a) => (
+              <ArtistCard key={a.id} artist={a} subtitle={plural(a.plays, 'escucha', 'escuchas')} />
+            ))}
+          </Shelf>
+          <Private />
+        </div>
+      )}
       {top.length > 0 && (
         <section aria-label="Tus canciones más escuchadas este mes">
           <h2 className="mb-1 text-2xl font-bold">Tus canciones más escuchadas este mes</h2>

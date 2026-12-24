@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { NavLink, useNavigate } from 'react-router-dom';
 import { Plus } from 'lucide-react';
 import { useAlbumList, useArtists } from './queries.ts';
-import { useLikedIds, usePlaylistActions, usePlaylists } from './mine.ts';
+import { useLikedIds, usePlaylistActions, usePlaylists, useSavedPlaylists } from './mine.ts';
 import { Cover } from './Cover.tsx';
 import { LikedCover, PlaylistCover } from './PlaylistCover.tsx';
 import { Chip } from '../ui/Field.tsx';
@@ -47,6 +47,7 @@ export function LibraryList({ compact = false }: { compact?: boolean }) {
   const albums = useAlbumList();
   const lists = usePlaylists();
   const likes = useLikedIds();
+  const saved = useSavedPlaylists();
   const show = (f: Filter) => filter === 'all' || filter === f;
 
   const mine = show('playlists')
@@ -57,6 +58,13 @@ export function LibraryList({ compact = false }: { compact?: boolean }) {
             to: `/listas/${p.id}`,
             name: p.name,
             sub: `Lista • ${plural(p.trackCount, 'canción', 'canciones')}`,
+            cover: <PlaylistCover trackIds={p.coverTrackIds} className="size-12 shrink-0 rounded" />,
+          })),
+          ...(saved.data ?? []).map((p) => ({
+            key: `sv-${p.id}`,
+            to: `/listas/${p.id}`,
+            name: p.name,
+            sub: `Lista • de ${p.owner.name}`,
             cover: <PlaylistCover trackIds={p.coverTrackIds} className="size-12 shrink-0 rounded" />,
           })),
       ]
