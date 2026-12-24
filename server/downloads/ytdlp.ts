@@ -104,3 +104,26 @@ export function makeYtdlp(opts: { bin: string; timeoutMs?: number }): Ytdlp {
     },
   };
 }
+
+const SAFE_ID = /^[\w-]{1,64}$/;
+/**
+ * El vídeo de un enlace de YouTube (watch?v=, youtu.be/, shorts/, music.youtube.com, con o sin lista) o de un id
+ * suelto. Cualquier otra cosa: null. El id sale limpio para pasárselo a yt-dlp.
+ */
+export function youtubeIdFrom(input: string): string | null {
+  const s = input.trim();
+  const ok = (id: string | null | undefined) => (id && SAFE_ID.test(id) && !id.startsWith('-') ? id : null);
+  if (/^[\w-]{11}$/.test(s)) return ok(s);
+  let u: URL;
+  try {
+    u = new URL(s);
+  } catch {
+    return null;
+  }
+  if (u.protocol !== 'https:' && u.protocol !== 'http:') return null;
+  const host = u.hostname.replace(/^(www|m|music)\./, '');
+  if (host === 'youtu.be') return ok(u.pathname.split('/')[1]);
+  if (host !== 'youtube.com') return null;
+  if (u.pathname === '/watch') return ok(u.searchParams.get('v'));
+  return ok(/^\/(?:shorts|embed|live)\/([^/]+)/.exec(u.pathname)?.[1]);
+}

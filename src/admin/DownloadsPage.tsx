@@ -1,11 +1,11 @@
 import { useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { ExternalLink, X } from 'lucide-react';
+import { ExternalLink, RefreshCw, X } from 'lucide-react';
 import type { DownloadJob } from '../api/types.ts';
-import { ConfirmDialog } from '../ui/Dialog.tsx';
+import { ConfirmDialog, PromptDialog } from '../ui/Dialog.tsx';
 import { Loading, Problem } from '../ui/States.tsx';
 import { externalCover } from '../library/recs.ts';
-import { describe, removeDownload, useAdminDownloads } from '../library/downloads.ts';
+import { describe, removeDownload, replaceDownload, useAdminDownloads } from '../library/downloads.ts';
 
 const when = new Intl.DateTimeFormat('es-ES', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 
@@ -18,6 +18,7 @@ function Status({ job }: { job: DownloadJob }) {
     <span>
       {job.path}
       {clip && <span className={job.videoStatus === 'done' ? 'text-lilac' : ''}> · {clip}</span>}
+      {job.error && <span className="text-pink-200"> · {job.error}</span>}
     </span>
   );
 }
@@ -35,14 +36,15 @@ export function DownloadsPage() {
   const q = useAdminDownloads();
   const qc = useQueryClient();
   const [confirm, setConfirm] = useState<DownloadJob | null>(null);
+  const [changing, setChanging] = useState<DownloadJob | null>(null);
   if (q.isPending) return <Loading />;
   if (q.isError) return <Problem error={q.error} />;
   const items = q.data;
   return (
     <div className="max-w-4xl">
       <p className="mb-6 text-sm text-haze">
-        Canciones que OmniPlayer ha bajado de YouTube al darle al play a algo de fuera. Borrar quita el archivo de la carpeta de música; tus archivos de
-        siempre no se pueden borrar desde aquí.
+        Canciones que OmniPlayer ha bajado de YouTube al darle al play a algo de fuera. Si alguna no es la buena, cámbiala por otro vídeo. Borrar quita el
+        archivo de la carpeta de música; tus archivos de siempre no se pueden borrar desde aquí.
       </p>
       {!items.length ? (
         <p className="text-haze">Todavía no se ha descargado nada. Busca una canción que no tengas y dale al play.</p>
@@ -77,6 +79,19 @@ export function DownloadsPage() {
               ) : (
                 <span className="size-8 shrink-0" />
               )}
+              {j.status === 'done' && j.path ? (
+                <button
+                  type="button"
+                  aria-label={`Cambiar el vídeo de ${j.title}`}
+                  title="Cambiar por otro vídeo de YouTube"
+                  onClick={() => setChanging(j)}
+                  className="grid size-8 shrink-0 place-items-center rounded-full text-haze hover:bg-fog/10 hover:text-fog"
+                >
+                  <RefreshCw className="size-4" aria-hidden />
+                </button>
+              ) : (
+                <span className="size-8 shrink-0" />
+              )}
               {(j.status === 'failed' || (j.status === 'done' && j.path)) ? (
                 <button
                   type="button"
@@ -92,6 +107,17 @@ export function DownloadsPage() {
             </li>
           ))}
         </ul>
+      )}
+      {changing && (
+        <PromptDialog
+          title="Cambiar por otro vídeo de YouTube"
+          label="Enlace de YouTube"
+          hint={<>«{changing.title}» de {changing.artist} sonará con el audio de ese vídeo. Se quedan sus escuchas, sus me gusta y sus listas.</>}
+          confirm="Cambiar"
+          maxLength={500}
+          onSubmit={(link) => replaceDownload(changing, link, qc)}
+          onClose={() => setChanging(null)}
+        />
       )}
       {confirm && (
         <ConfirmDialog

@@ -136,6 +136,13 @@ export const useAdminDownloads = (enabled = true) =>
   });
 
 /** Borrar de la biblioteca lo que bajó OmniPlayer (o un intento fallido). */
+/** Cambia el audio de una descarga por el de otro vídeo de YouTube. Si el enlace no vale, el error sube al diálogo. */
+export async function replaceDownload(job: DownloadJob, link: string, qc: QueryClient) {
+  await api(`/admin/downloads/${job.id}/replace`, { method: 'POST', json: { youtube: link } });
+  toast(`Cambiando «${job.title}» por el otro vídeo…`);
+  await qc.invalidateQueries({ queryKey: ['admin', 'downloads'] });
+}
+
 export async function removeDownload(job: DownloadJob, qc: QueryClient) {
   try {
     await api(`/admin/downloads/${job.id}`, { method: 'DELETE' });

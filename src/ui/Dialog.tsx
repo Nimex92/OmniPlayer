@@ -22,7 +22,7 @@ function Modal({ onClose, children }: { onClose: () => void; children: (titleId:
   );
 }
 
-export function PromptDialog({ title, label, initial = '', confirm, onSubmit, onClose }: { title: string; label: string; initial?: string; confirm: string; onSubmit: (value: string) => Promise<void>; onClose: () => void }) {
+export function PromptDialog({ title, label, initial = '', confirm, onSubmit, onClose, maxLength = 100, hint }: { title: string; label: string; initial?: string; confirm: string; onSubmit: (value: string) => Promise<void>; onClose: () => void; maxLength?: number; hint?: ReactNode }) {
   const [value, setValue] = useState(initial);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -49,7 +49,16 @@ export function PromptDialog({ title, label, initial = '', confirm, onSubmit, on
             <label htmlFor={inputId} className="text-sm font-medium text-haze">
               {label}
             </label>
-            <input id={inputId} value={value} onChange={(e) => setValue(e.target.value)} required maxLength={100} autoFocus onFocus={(e) => e.target.select()} className={inputClass} />
+            {hint && <p className="text-sm text-haze">{hint}</p>}
+            <input
+              id={inputId}
+              value={value}
+              onChange={(e) => {
+                setValue(e.target.value);
+                setError(''); // el aviso era del intento anterior
+              }}
+              required
+              maxLength={maxLength} autoFocus onFocus={(e) => e.target.select()} className={inputClass} />
           </div>
           <ErrorText>{error}</ErrorText>
           <div className="flex justify-end gap-2">

@@ -1,14 +1,14 @@
-import { copyFile, mkdir, rename, rm, rmdir, stat, unlink } from 'node:fs/promises';
+import { chmod, copyFile, mkdir, rename, rm, rmdir, stat, unlink } from 'node:fs/promises';
 import { dirname, join, resolve, sep } from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
 import type { Config } from '../config.ts';
 import { HttpError } from '../http.ts';
 import { newId } from '../security.ts';
 import { placeUpload } from '../admin/placement.ts';
-import { refreshAvailability } from '../scanner/scan.ts';
+import { indexFile, refreshAvailability } from '../scanner/scan.ts';
 import { DeezerError, DeezerNotFound, type Deezer, type DzTrack } from '../recs/deezer.ts';
 import type { DownloadJob, DownloadStatus, VideoStatus } from '../../src/api/types.ts';
-import { run } from '../ffmpeg.ts';
+import { audioHash, run } from '../ffmpeg.ts';
 import { pickClips, pickVideo } from './pick.ts';
 import { envelope, matchClip } from './sync.ts';
 import { tagFile } from './tag.ts';
@@ -22,6 +22,11 @@ export interface Downloader {
   list(): DownloadJob[];
   /** Borra el archivo descargado (solo si lo creó OmniPlayer) o un intento fallido. */
   remove(id: string): Promise<void>;
+  /**
+   * Cambia el audio de una descarga por el de otro vídeo de YouTube (cuando la que eligió no era la buena). Mismo
+   * archivo y etiquetas; escuchas, me gusta, listas y colas pasan a la canción nueva; el videoclip se busca de nuevo.
+   */
+  replace(id: string, youtubeId: string): DownloadJob;
 }
 
 interface Row {
@@ -99,9 +104,42 @@ export function makeDownloader(o: { db: DatabaseSync; config: Config; deezer: De
     db.prepare(`UPDATE downloads SET ${keys.map((k) => `${k} = ?`).join(', ')} WHERE id = ?`).run(...keys.map((k) => fields[k as keyof typeof fields] ?? null), id);
   };
 
+  /** YouTube cambia a menudo y rompe yt-dlp: si falla por eso, se actualiza y se reintenta una sola vez. */
+  async function withUpdate<T>(fn: () => Promise<T>): Promise<T> {
+    try {
+      return await fn();
+    } catch (e) {
+      if (!(e instanceof YtdlpError)) throw e;
+      await ytdlp!.update().catch((err: unknown) => console.error('No se ha podido actualizar yt-dlp:', err));
+      return fn();
+    }
+  }
+
+  /** Etiqueta el audio bajado con lo de Deezer (título, artista, álbum, pista, año y carátula). */
+  async function tagFromDeezer(dir: string, file: string, t: DzTrack) {
+    const dz = deezer!;
+    const full = await dz.track(t.id).catch(() => t);
+    const cover = await dz
+      .file(
+        async () => {
+          const url = full.album.cover_xl ?? full.album.cover_medium;
+          if (!url) throw new DeezerNotFound('Sin portada');
+          return url;
+        },
+        'jpg',
+        `album-${t.id}`,
+      )
+      .catch(() => null);
+    const year = Number(full.release_date?.slice(0, 4)) || null;
+    const meta = { title: full.title, artist: full.artist.name, albumArtist: full.artist.name, album: full.album.title, track: full.track_position ?? null, disc: full.disk_number ?? null, year };
+    const tagged = join(dir, 'etiquetada.m4a');
+    // Una portada rara no debe impedir guardar la canción.
+    await tagFile(file, tagged, meta, cover).catch(() => tagFile(file, tagged, meta, null));
+    return { tagged, meta };
+  }
+
   async function work(id: string, t: DzTrack): Promise<void> {
     const yt = ytdlp!;
-    const dz = deezer!;
     const dir = join(config.downloadsDir, id);
     try {
       await mkdir(dir, { recursive: true });
@@ -122,23 +160,7 @@ export function makeDownloader(o: { db: DatabaseSync; config: Config; deezer: De
         }
       }
       set(id, { status: 'tagging' });
-      const full = await dz.track(t.id).catch(() => t);
-      const cover = await dz
-        .file(
-          async () => {
-            const url = full.album.cover_xl ?? full.album.cover_medium;
-            if (!url) throw new DeezerNotFound('Sin portada');
-            return url;
-          },
-          'jpg',
-          `album-${t.id}`,
-        )
-        .catch(() => null);
-      const year = Number(full.release_date?.slice(0, 4)) || null;
-      const meta = { title: full.title, artist: full.artist.name, albumArtist: full.artist.name, album: full.album.title, track: full.track_position ?? null, disc: full.disk_number ?? null, year };
-      const tagged = join(dir, 'etiquetada.m4a');
-      // Una portada rara no debe impedir guardar la canción.
-      await tagFile(file, tagged, meta, cover).catch(() => tagFile(file, tagged, meta, null));
+      const { tagged, meta } = await tagFromDeezer(dir, file, t);
       const name = `${meta.track ? `${String(meta.track).padStart(2, '0')} - ` : ''}${meta.title}.m4a`;
       const placed = await placeUpload(db, config, tagged, name);
       if (placed.status === 'rejected') throw new Error(placed.reason);
@@ -165,9 +187,10 @@ export function makeDownloader(o: { db: DatabaseSync; config: Config; deezer: De
    * El videoclip de una canción descargada: búsqueda aparte, se comprueba por el sonido que es la misma grabación (y se
    * calcula el desfase) y se baja el vídeo sin sonido a DATA_DIR/videos. Si nada encaja, la canción se queda sin clip.
    */
-  async function clipWork(id: string): Promise<void> {
+  async function clipWork(id: string, first?: string): Promise<void> {
     const r = row(id);
-    if (!r || r.status !== 'done' || !r.track_id || !r.path || !deezer || !ytdlp) return; // borrada mientras esperaba
+    // Borrada mientras esperaba, o ya hecho por otro trabajo (p. ej. tras cambiarla por otro vídeo).
+    if (!r || r.status !== 'done' || r.video_status !== 'pending' || !r.track_id || !r.path || !deezer || !ytdlp) return;
     const trackId = r.track_id;
     const dir = join(config.downloadsDir, `clip-${id}`);
     set(id, { video_status: 'searching' });
@@ -175,7 +198,9 @@ export function makeDownloader(o: { db: DatabaseSync; config: Config; deezer: De
       await mkdir(dir, { recursive: true });
       const t = await deezer.track(r.deezer_track_id);
       const want = { title: t.title, artist: t.artist.name, durationSec: t.duration };
-      const candidates = pickClips(want, await ytdlp.search(`${t.artist.name} - ${t.title} official video`));
+      // Si se eligió el vídeo a mano, se prueba antes que nada: suele ser el que tiene la imagen buena.
+      const found = pickClips(want, await ytdlp.search(`${t.artist.name} - ${t.title} official video`));
+      const candidates = [...(first ? [{ id: first }] : []), ...found.filter((c) => c.id !== first)];
       const songEnv = candidates.length ? await envelope(resolve(config.musicDir, r.path)) : null;
       for (const c of candidates) {
         const audio = await ytdlp.download(c.id, dir, undefined, { format: 'clip-audio', name: 'clip' });
@@ -231,6 +256,69 @@ export function makeDownloader(o: { db: DatabaseSync; config: Config; deezer: De
     }
   }
 
+  /** Lleva todo lo que apuntaba a una canción (escuchas, me gusta, listas, colas, correcciones) a otra. */
+  function moveTrack(from: string, to: string) {
+    db.exec('BEGIN');
+    try {
+      db.prepare('UPDATE plays SET track_id = ? WHERE track_id = ?').run(to, from);
+      db.prepare('UPDATE OR IGNORE likes SET track_id = ? WHERE track_id = ?').run(to, from);
+      db.prepare('DELETE FROM likes WHERE track_id = ?').run(from);
+      db.prepare('UPDATE playlist_entries SET track_id = ? WHERE track_id = ?').run(to, from);
+      db.prepare('UPDATE playback SET track_ids = replace(track_ids, ?, ?) WHERE instr(track_ids, ?) > 0').run(JSON.stringify(from), JSON.stringify(to), JSON.stringify(from));
+      db.prepare('UPDATE OR IGNORE track_overrides SET track_id = ? WHERE track_id = ?').run(to, from);
+      db.prepare('DELETE FROM track_overrides WHERE track_id = ?').run(from);
+      db.prepare('UPDATE downloads SET track_id = ? WHERE track_id = ?').run(to, from);
+      db.exec('COMMIT');
+    } catch (e) {
+      db.exec('ROLLBACK');
+      throw e;
+    }
+  }
+
+  async function replaceWork(id: string, videoId: string, previous: string | null): Promise<void> {
+    const dir = join(config.downloadsDir, `cambio-${id}`);
+    try {
+      const r = row(id);
+      if (!r?.path || !r.track_id) throw new Error('La descarga ya no está.');
+      const root = resolve(config.musicDir);
+      const abs = resolve(root, r.path);
+      if (!abs.startsWith(root + sep)) throw new Error('Ruta no válida.');
+      await mkdir(dir, { recursive: true });
+      const t = await deezer!.track(r.deezer_track_id);
+      progress.set(id, 0);
+      const file = await withUpdate(() => ytdlp!.download(videoId, dir, (p) => progress.set(id, p)));
+      set(id, { status: 'tagging' });
+      const { tagged } = await tagFromDeezer(dir, file, t);
+      const fresh = await audioHash(tagged);
+      if (fresh === r.track_id) throw new Error('ese vídeo tiene el mismo audio que ya había.');
+      // Se cambia de golpe en el mismo sitio: quien lo esté escuchando o Jellyfin nunca ven un archivo a medias.
+      const part = `${abs}.cambio`;
+      await copyFile(tagged, part);
+      await chmod(part, 0o664);
+      await rename(part, abs);
+      await indexFile(db, config, abs, now(), fresh);
+      const old = r.track_id;
+      moveTrack(old, fresh);
+      const video = db.prepare('SELECT path FROM videos WHERE track_id = ?').get(old) as { path: string } | undefined;
+      if (video) {
+        const vabs = resolve(config.dataDir, video.path);
+        if (vabs.startsWith(resolve(config.videosDir) + sep)) await unlink(vabs).catch(() => {});
+        db.prepare('DELETE FROM videos WHERE track_id = ?').run(old);
+      }
+      refreshAvailability(db);
+      set(id, { status: 'done', error: null, youtube_id: videoId, finished_at: now(), video_status: 'pending' });
+      console.log(`Descarga ${id}: cambiada por ${videoId}`);
+      enqueue(clips, () => clipWork(id, videoId));
+    } catch (e) {
+      const msg = e instanceof DeezerError ? 'Deezer no responde ahora mismo.' : e instanceof Error ? e.message : String(e);
+      console.error(`Cambio de la descarga ${id} fallido:`, msg);
+      set(id, { status: 'done', error: `No se ha podido cambiar: ${msg}`, youtube_id: previous });
+    } finally {
+      progress.delete(id);
+      await rm(dir, { recursive: true, force: true });
+    }
+  }
+
   async function create(deezerTrackId: number, userId: string): Promise<DownloadJob> {
     const existing = db
       .prepare(
@@ -270,6 +358,17 @@ export function makeDownloader(o: { db: DatabaseSync; config: Config; deezer: De
     get: (id) => {
       const r = row(id);
       return r ? toJob(r) : null;
+    },
+    replace(id, youtubeId) {
+      if (!deezer || !ytdlp) throw new HttpError(503, 'Las descargas están desactivadas.');
+      const r = row(id);
+      if (!r) throw new HttpError(404, 'No existe esa descarga.');
+      if (ACTIVE.includes(r.status)) throw new HttpError(409, 'Espera a que termine la descarga.');
+      if (r.status !== 'done' || !r.path || !r.track_id) throw new HttpError(409, 'Solo se pueden cambiar las canciones que descargó OmniPlayer.');
+      if (r.youtube_id === youtubeId) throw new HttpError(400, 'Ya suena ese vídeo.');
+      set(id, { status: 'downloading', error: null, youtube_id: youtubeId });
+      enqueue(songs, () => replaceWork(id, youtubeId, r.youtube_id));
+      return toJob(row(id)!);
     },
     list: () => (db.prepare(`${SELECT} ORDER BY d.created_at DESC, d.rowid DESC LIMIT 500`).all() as unknown as Row[]).map(toJob),
     async remove(id) {

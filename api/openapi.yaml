@@ -710,3 +710,17 @@ paths:
         '204': { description: Hecho }
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { description: No lo creó OmniPlayer, está a medias o la ruta no es válida. }
+  /admin/downloads/{id}/replace:
+    parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+    post:
+      summary: Cambiar el audio de una descarga por el de otro vídeo de YouTube (mismo archivo y etiquetas; escuchas, me gusta y listas pasan a la nueva)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [youtube], properties: { youtube: { type: string, description: 'Enlace de YouTube o id del vídeo' } } }
+      responses:
+        '202': { description: En marcha, content: { application/json: { schema: { $ref: '#/components/schemas/DownloadJob' } } } }
+        '400': { description: No es un enlace de YouTube, o ya suena ese vídeo. }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: Está a medias o no la descargó OmniPlayer. }

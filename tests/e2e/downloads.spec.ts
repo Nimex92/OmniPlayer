@@ -82,6 +82,22 @@ test('admin: en el buscador, el play de una de fuera la descarga, suena y queda 
   await page.goto('/admin/descargas');
   const list = page.getByRole('list', { name: 'Descargas' });
   await expect(list).toContainText('Evanescence/Fallen/02 - Going Under.m4a');
+
+  // Si no era la buena, se cambia por otro vídeo pegando su enlace (el de la lista de reproducción también vale).
+  await list.getByRole('button', { name: 'Cambiar el vídeo de Going Under' }).click();
+  const change = page.getByRole('dialog', { name: 'Cambiar por otro vídeo de YouTube' });
+  await change.getByLabel('Enlace de YouTube').fill('https://vimeo.com/123');
+  await change.getByRole('button', { name: 'Cambiar' }).click();
+  await expect(change).toContainText('Pega un enlace de YouTube.');
+  await change.getByLabel('Enlace de YouTube').fill('https://www.youtube.com/watch?v=yt-version-buena&list=RDyt-version-buena&start_radio=1');
+  await expect(change).not.toContainText('Pega un enlace de YouTube.');
+  await change.getByRole('button', { name: 'Cambiar' }).click();
+  await expect(change).toHaveCount(0);
+  await expect(page.getByRole('status').filter({ hasText: 'Cambiando «Going Under»' })).toBeVisible();
+  await expect(list.getByRole('link', { name: 'Ver en YouTube el vídeo de Going Under' })).toHaveAttribute('href', /v=yt-version-buena$/);
+  await expect(list.getByRole('button', { name: 'Borrar Going Under de la biblioteca' })).toBeVisible({ timeout: 15_000 });
+  await expect(list).toContainText('Evanescence/Fallen/02 - Going Under.m4a');
+
   await list.getByRole('button', { name: 'Borrar Going Under de la biblioteca' }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Borrar' }).click();
   await expect(page.getByRole('status').filter({ hasText: '«Going Under» borrada de la biblioteca' })).toBeVisible();

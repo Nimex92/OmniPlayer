@@ -4,6 +4,7 @@ import type { DatabaseSync } from 'node:sqlite';
 import { resolve } from 'node:path';
 import type { Config } from '../config.ts';
 import { HttpError } from '../http.ts';
+import { youtubeIdFrom } from './ytdlp.ts';
 import { sendFileRange } from '../stream/range.ts';
 import type { Downloader } from './queue.ts';
 
@@ -34,6 +35,13 @@ export function downloadRoutes(db: DatabaseSync, config: Config, auth: Auth, dow
   });
 
   r.get('/admin/downloads', (c) => c.json({ items: downloader.list() }));
+  /** Cambiar el audio de una descarga por el de otro vídeo de YouTube (enlace o id). */
+  r.post('/admin/downloads/:id/replace', async (c) => {
+    const body = (await c.req.json().catch(() => null)) as { youtube?: unknown } | null;
+    const videoId = typeof body?.youtube === 'string' ? youtubeIdFrom(body.youtube) : null;
+    if (!videoId) throw new HttpError(400, 'Pega un enlace de YouTube.');
+    return c.json(downloader.replace(c.req.param('id'), videoId), 202);
+  });
 
   r.delete('/admin/downloads/:id', async (c) => {
     await downloader.remove(c.req.param('id'));
