@@ -1,5 +1,6 @@
 package dev.nimex.omniplayer.downloads
 
+import android.util.Log
 import androidx.room.withTransaction
 import androidx.work.BackoffPolicy
 import androidx.work.Constraints
@@ -20,6 +21,7 @@ import dev.nimex.omniplayer.data.CollectionEntity
 import dev.nimex.omniplayer.data.DownloadSummary
 import dev.nimex.omniplayer.data.OmniDatabase
 import dev.nimex.omniplayer.data.TrackEntity
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
@@ -28,6 +30,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import java.io.File
+import java.io.IOException
 import java.util.concurrent.TimeUnit
 
 /** Lo que las pantallas usan de las descargas (las pruebas usan uno falso). */
@@ -115,11 +118,15 @@ class Downloads(
      * ya no existe en el servidor (404) se quita. Sin red o con la sesión caducada lanza la excepción (lo ya
      * refrescado se queda).
      */
-    suspend fun refreshAll() {
+    suspend fun refreshAll() = refresh(only = null)
+
+    /** Como [refreshAll], solo con la colección [only] (si es null, todas). */
+    private suspend fun refresh(only: String?) {
         mutex.withLock {
             if (!canWrite()) return
             try {
                 for (c in db.collections().list()) {
+                    if (only != null && c.key != only) continue
                     val tracks = try {
                         fetch(c.key)
                     } catch (e: UnauthorizedException) {
@@ -134,6 +141,34 @@ class Downloads(
             } finally {
                 if (canWrite()) cleanup()
             }
+        }
+    }
+
+    /**
+     * Al abrir la app: compara con el servidor lo marcado (si hay algo) y encola lo que falte. Sin red, con la sesión
+     * caducada (el 401 ya lo ha visto la sesión) o con un error del servidor, se queda como estaba y se encola igual.
+     */
+    suspend fun refreshAndEnqueue() {
+        if (canWrite() && db.collections().list().isNotEmpty()) bestEffort { refreshAll() }
+        enqueue()
+    }
+
+    /** Tras mandar un «me gusta»: si [key] está descargada, se pone al día y se encola lo nuevo. */
+    suspend fun refreshIfMarked(key: String) {
+        if (!canWrite() || !db.collections().isMarked(key).first()) return
+        bestEffort { refresh(only = key) }
+        enqueue()
+    }
+
+    private suspend fun bestEffort(block: suspend () -> Unit) {
+        try {
+            block()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: IOException) {
+            Log.w(TAG, "No se han podido poner al día las descargas", e)
+        } catch (e: ApiException) {
+            Log.w(TAG, "No se han podido poner al día las descargas (${e.status})")
         }
     }
 
@@ -222,6 +257,7 @@ class Downloads(
         const val SYNC_WORK = "descargas-sincronizar"
         const val MUSIC_DIR = "music"
         const val LIKES = "likes"
+        private const val TAG = "Downloads"
 
         /** Descarga con wifi (red no medida) salvo que el ajuste permita datos móviles. */
         fun downloadRequest(useMobileData: Boolean): OneTimeWorkRequest =

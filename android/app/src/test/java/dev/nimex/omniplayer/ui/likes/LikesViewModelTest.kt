@@ -105,4 +105,21 @@ class LikesViewModelTest {
         assertTrue(dao.all().none { it.trackId == "t2" })
         assertTrue("t2" !in likes.liked.value)
     }
+
+    @Test
+    fun alMandarUnCambioAvisaParaPonerAlDiaLaDescarga() = runTest(main.dispatcher) {
+        val net = FakeConnectivity(false)
+        var sent = 0
+        val likes = Likes(api, dao, net, active = { true }, onSent = { sent++ })
+        likes.set("t2", true)
+        assertEquals("sin red no se ha mandado nada", 0, sent)
+        net.online.value = true
+        likes.flush()
+        assertEquals(1, sent)
+        likes.flush()
+        assertEquals("sin nada pendiente no avisa", 1, sent)
+        api.failing = true
+        likes.set("t3", true)
+        assertEquals("si falla no avisa", 1, sent)
+    }
 }

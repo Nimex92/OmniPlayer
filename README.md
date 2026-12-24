@@ -51,6 +51,12 @@ El APK queda en `android/app/build/outputs/apk/release/app-release.apk`. Se firm
 si no existe `android/keystore.properties` la compilación funciona igual, pero el APK sale **sin firmar** y no se
 puede instalar.
 
+**Antes de instalar la app, actualiza el servidor.** La app necesita la migración 6 de la base de datos (el
+`clientPlayId` de las escuchas, para que una escucha reenviada sin red no se cuente dos veces). Primero haz una copia
+de la base de datos (ver «Copia de seguridad de la base de datos» más abajo) y después actualiza el servidor
+(`git pull && docker compose up -d --build`); la migración se aplica sola al arrancar. Con un servidor antiguo, una
+escucha reenviada tras perder la red se cuenta dos veces.
+
 **Instalar** (con la depuración USB activada en el móvil):
 
 ```bash

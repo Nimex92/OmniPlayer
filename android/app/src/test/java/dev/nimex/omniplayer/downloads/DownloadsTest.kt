@@ -227,4 +227,61 @@ class DownloadsTest {
         db.files().upsert(FileEntity("t2", "failed", 0, null, "Error del servidor (404)", 1))
         assertEquals(DownloadSummary(done = 1, total = 3, bytes = f.length(), failed = 1), downloads.progress.first())
     }
+
+    // --- al abrir la app y tras un «me gusta» ---
+
+    private fun downloadWork() = workManager.getWorkInfosForUniqueWork(Downloads.DOWNLOAD_WORK).get()
+
+    @Test fun alAbrirSePoneAlDiaLoMarcadoYSeEncola() = runBlocking {
+        downloads.mark("album:al1", "Disco", null)
+        workManager.cancelAllWork().result.get()
+        library.album = listOf("t1", "t2", "t3", "t4")
+        downloads.refreshAndEnqueue()
+        assertEquals(listOf("t1", "t2", "t3", "t4"), db.files().neededTrackIds().sorted())
+        assertTrue(downloadWork().any { it.state == WorkInfo.State.ENQUEUED })
+    }
+
+    @Test fun alAbrirSinNadaMarcadoNoPideNadaAlServidor() = runBlocking {
+        downloads.refreshAndEnqueue()
+        assertEquals(0, server.requestCount)
+    }
+
+    @Test fun alAbrirSinRedNoFallaYEncolaIgual() = runBlocking {
+        downloads.mark("album:al1", "Disco", null)
+        workManager.cancelAllWork().result.get()
+        server.shutdown()
+        downloads.refreshAndEnqueue() // no lanza
+        assertEquals(listOf("t1", "t2", "t3"), db.files().neededTrackIds().sorted())
+        assertTrue(downloadWork().any { it.state == WorkInfo.State.ENQUEUED })
+    }
+
+    @Test fun alAbrirConLaSesionCaducadaNoFalla() = runBlocking {
+        downloads.mark("album:al1", "Disco", null)
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest) =
+                MockResponse().setResponseCode(401).setBody("""{"error":"Sesión no válida"}""")
+        }
+        downloads.refreshAndEnqueue() // no lanza
+        assertEquals(listOf("t1", "t2", "t3"), db.files().neededTrackIds().sorted())
+    }
+
+    @Test fun trasUnMeGustaSePoneAlDiaLaColeccionLikesSiEstaMarcada() = runBlocking {
+        downloads.mark("likes", "Me gusta", null)
+        downloads.mark("album:al1", "Disco", null)
+        workManager.cancelAllWork().result.get()
+        library.likes = listOf("t1", "t8")
+        library.album = listOf("t1", "t2", "t3", "t4")
+        val before = server.requestCount
+        downloads.refreshIfMarked(Downloads.LIKES)
+        assertEquals("solo se pide «likes»", before + 1, server.requestCount)
+        assertEquals(listOf("t1", "t2", "t3", "t8"), db.files().neededTrackIds().sorted())
+        assertTrue(downloadWork().any { it.state == WorkInfo.State.ENQUEUED })
+    }
+
+    @Test fun trasUnMeGustaSinLikesMarcadaNoPideNada() = runBlocking {
+        downloads.mark("album:al1", "Disco", null)
+        val before = server.requestCount
+        downloads.refreshIfMarked(Downloads.LIKES)
+        assertEquals(before, server.requestCount)
+    }
 }

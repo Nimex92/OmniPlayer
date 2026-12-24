@@ -214,7 +214,7 @@ class DownloadWorkerTest {
     @Test fun elTrabajoTerminaBienYPideReintentoSinRed() = runBlocking {
         audio.audio["t1"] = bytes(10, 1)
         audio.audio["t2"] = bytes(10, 2)
-        val factory = OmniWorkerFactory(downloader = { downloader }, downloads = { downloads })
+        val factory = OmniWorkerFactory(downloader = { downloader }, downloads = { downloads }, account = { WorkAccount.ACTIVE })
         val ok = TestListenableWorkerBuilder<DownloadWorker>(context).setWorkerFactory(factory).build().doWork()
         assertEquals(ListenableWorker.Result.success(), ok)
 
@@ -250,7 +250,7 @@ class DownloadWorkerTest {
     }
 
     @Test fun syncWorkerRefrescaYEncola() = runBlocking {
-        val factory = OmniWorkerFactory(downloader = { downloader }, downloads = { downloads })
+        val factory = OmniWorkerFactory(downloader = { downloader }, downloads = { downloads }, account = { WorkAccount.ACTIVE })
         val result = TestListenableWorkerBuilder<SyncWorker>(context).setWorkerFactory(factory).build().doWork()
         assertEquals(ListenableWorker.Result.success(), result)
         assertTrue(workManager.getWorkInfosForUniqueWork(Downloads.DOWNLOAD_WORK).get().isNotEmpty())
@@ -262,5 +262,63 @@ class DownloadWorkerTest {
         audio.audio["t2"] = bytes(10, 2)
         assertEquals(Downloader.Outcome.DONE, downloader.run())
         assertEquals(1, server.requestCount)
+    }
+
+    // --- respuestas que no son audio o llegan incompletas ---
+
+    @Test fun unaPaginaHtmlNoSeGuardaComoCancion() = runBlocking {
+        audio.audio["t2"] = bytes(10, 2)
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse =
+                if (request.path!!.startsWith("/api/v1/tracks/t1/")) {
+                    MockResponse().setHeader("Content-Type", "text/html; charset=utf-8")
+                        .setBody("<html>Comprobando tu navegador…</html>")
+                } else {
+                    audio.dispatch(request)
+                }
+        }
+        assertEquals(Downloader.Outcome.DONE, downloader.run())
+        val f1 = db.files().byTrack("t1")!!
+        assertEquals("failed", f1.state)
+        assertEquals("El servidor no ha devuelto audio", f1.error)
+        assertFalse(File(filesDir, "music/t1.part").exists())
+        assertFalse(File(filesDir, "music/t1.audio").exists())
+        assertEquals("done", db.files().byTrack("t2")!!.state)
+    }
+
+    @Test fun jsonTampocoPeroOctetStreamSi() = runBlocking {
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse =
+                if (request.path!!.startsWith("/api/v1/tracks/t1/")) {
+                    MockResponse().setHeader("Content-Type", "application/json").setBody("""{"error":"x"}""")
+                } else {
+                    MockResponse().setHeader("Content-Type", "application/octet-stream").setBody(Buffer().write(bytes(20, 1)))
+                }
+        }
+        downloader.run()
+        assertEquals("failed", db.files().byTrack("t1")!!.state)
+        assertEquals("done", db.files().byTrack("t2")!!.state)
+        assertEquals("music/t2.audio", db.files().byTrack("t2")!!.path)
+    }
+
+    @Test fun siElTamanoNoCoincideConElTotalNoQuedaDone() = runBlocking {
+        val full = bytes(1000, 3)
+        audio.audio["t2"] = bytes(10, 4)
+        File(filesDir, "music/t1.part").apply { parentFile!!.mkdirs(); writeBytes(full.copyOf(100)) }
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse =
+                if (request.path!!.startsWith("/api/v1/tracks/t1/")) {
+                    // Dice que la canción entera mide 2000 bytes, pero 100 + 900 = 1000.
+                    MockResponse().setResponseCode(206).setHeader("Content-Type", "audio/flac")
+                        .setHeader("Content-Range", "bytes 100-999/2000")
+                        .setBody(Buffer().write(full, 100, 900))
+                } else {
+                    audio.dispatch(request)
+                }
+        }
+        downloader.run()
+        val f1 = db.files().byTrack("t1")!!
+        assertTrue(f1.state != "done")
+        assertFalse(File(filesDir, "music/t1.flac").exists())
     }
 }

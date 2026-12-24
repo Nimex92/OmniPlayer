@@ -28,6 +28,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import dev.nimex.omniplayer.api.User
+import dev.nimex.omniplayer.ui.components.LogoutConfirmDialog
 import kotlinx.coroutines.launch
 
 const val DEFAULT_SERVER = "https://musica.example.com"
@@ -37,6 +38,8 @@ fun LoginScreen(
     initialServer: String?,
     initialEmail: String?,
     sessionExpired: Boolean,
+    /** Lo que ocupan las descargas, para el aviso de «Usar otra cuenta». */
+    downloadedBytes: Long = 0,
     onSwitchAccount: () -> Unit,
     onLogin: suspend (server: String, email: String, password: String) -> Result<User>,
 ) {
@@ -46,6 +49,7 @@ fun LoginScreen(
     var password by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
+    var confirmSwitch by rememberSaveable { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
     Column(
@@ -97,9 +101,19 @@ fun LoginScreen(
             modifier = Modifier.fillMaxWidth(),
         ) { Text(if (busy) "Entrando…" else "Entrar") }
         if (sessionExpired) {
-            TextButton(onClick = onSwitchAccount, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
+            TextButton(onClick = { confirmSwitch = true }, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
                 Text("Usar otra cuenta")
             }
         }
+    }
+
+    // Usar otra cuenta cierra la sesión y borra las descargas: se pregunta antes, como en «Cerrar sesión».
+    if (confirmSwitch) {
+        LogoutConfirmDialog(
+            downloadedBytes = downloadedBytes,
+            title = "¿Usar otra cuenta?",
+            onConfirm = onSwitchAccount,
+            onDismiss = { confirmSwitch = false },
+        )
     }
 }

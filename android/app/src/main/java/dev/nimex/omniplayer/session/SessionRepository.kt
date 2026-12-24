@@ -13,6 +13,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import java.io.IOException
@@ -59,15 +61,40 @@ class SessionRepository(
      * ¿Se pueden escribir datos locales de la cuenta actual (cola, escuchas)? No tras cerrar sesión ni mientras se
      * borra lo de una cuenta. Con la sesión caducada, sí: los datos siguen siendo suyos.
      */
+    /** ¿Se está borrando lo de una cuenta? (para las pruebas). */
+    internal fun isWiping(): Boolean = wiping
+
     fun canWriteLocal(): Boolean = !wiping && _state.value !is SessionState.LoggedOut
 
     /** Servidor de la sesión (se conserva aunque caduque). */
     fun server(): HttpUrl? = serverUrl?.toHttpUrlOrNull()
 
-    /** Carga la sesión guardada al arrancar la app. */
+    /** Una sola carga a la vez: la app, el servicio y los trabajos pueden pedirla a la vez al arrancar. */
+    private val restoreLock = Mutex()
+
+    /**
+     * Carga la sesión guardada al arrancar la app (o el servicio, o un trabajo en segundo plano). Solo la primera vez;
+     * si un cierre de sesión dejó el borrado a medias, se reintenta una sola vez aunque se llame a la vez desde varios
+     * sitios. Si no se puede leer lo guardado, se sigue sin sesión (para poder volver a entrar).
+     */
     suspend fun restore() {
         if (_ready.value) return
-        val s = store.load()
+        restoreLock.withLock {
+            if (_ready.value) return
+            load()
+            _ready.value = true
+        }
+    }
+
+    private suspend fun load() {
+        val s = try {
+            store.load()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: IOException) {
+            Log.e("SessionRepository", "No se puede leer la sesión guardada", e)
+            null
+        }
         if (s != null && s.wipePending) {
             // Un cierre de sesión dejó el borrado a medias: se reintenta y la sesión no se restaura.
             try {
@@ -87,7 +114,6 @@ class SessionRepository(
                 _state.value = SessionState.Expired(s.email)
             }
         }
-        _ready.value = true
     }
 
     suspend fun login(server: String, email: String, password: String): Result<User> {

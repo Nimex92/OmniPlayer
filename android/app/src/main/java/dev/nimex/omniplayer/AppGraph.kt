@@ -25,6 +25,7 @@ import dev.nimex.omniplayer.downloads.DownloadSettings
 import dev.nimex.omniplayer.downloads.Downloader
 import dev.nimex.omniplayer.downloads.Downloads
 import dev.nimex.omniplayer.downloads.OmniWorkerFactory
+import dev.nimex.omniplayer.downloads.WorkAccount
 import dev.nimex.omniplayer.playback.AndroidConnectivity
 import dev.nimex.omniplayer.playback.Connectivity
 import dev.nimex.omniplayer.playback.PlayReporter
@@ -34,21 +35,27 @@ import dev.nimex.omniplayer.playback.omniDataSourceFactory
 import dev.nimex.omniplayer.session.KeystoreTokenCipher
 import dev.nimex.omniplayer.session.SessionRepository
 import dev.nimex.omniplayer.session.SessionStore
+import dev.nimex.omniplayer.session.TokenCipher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import java.util.UUID
 import java.util.concurrent.TimeUnit
 
-private val Context.sessionDataStore by preferencesDataStore(name = "session")
+/** Si el archivo está dañado se vacía (queda sin sesión) en vez de fallar al arrancar. */
+private val Context.sessionDataStore by preferencesDataStore(
+    name = "session",
+    corruptionHandler = SessionStore.corruptionHandler(),
+)
 
 /** Ajustes de descarga: archivo propio, no son datos de la cuenta. */
 private val Context.downloadSettingsDataStore by preferencesDataStore(name = "download_settings")
 
 /** Creación manual de dependencias (sin Hilt). */
-class AppGraph(context: Context) {
+class AppGraph(context: Context, private val tokenCipher: TokenCipher = KeystoreTokenCipher()) {
     private val appContext = context.applicationContext
 
     /** Trabajo que debe sobrevivir a pantallas y servicios (guardar la cola, mandar escuchas). */
@@ -73,9 +80,12 @@ class AppGraph(context: Context) {
         { withContext(Dispatchers.IO) { carCovers.clear() } },
     )
 
+    /** Sesión guardada en disco (con el token cifrado). */
+    internal val sessionStore: SessionStore by lazy { SessionStore(appContext.sessionDataStore, tokenCipher) }
+
     val session: SessionRepository by lazy {
         SessionRepository(
-            store = SessionStore(appContext.sessionDataStore, KeystoreTokenCipher()),
+            store = sessionStore,
             apiFactory = { url -> OmniApi(url, httpClient, { session.token() }) },
             onLogout = { logoutCleanups.forEach { it() } },
         )
@@ -112,7 +122,7 @@ class AppGraph(context: Context) {
 
     /** Audio y portadas para ExoPlayer: archivos locales o el servidor con el Bearer. */
     val dataSourceFactory: DataSource.Factory by lazy {
-        omniDataSourceFactory(appContext, httpClient, { session.server() }, { session.token() })
+        omniDataSourceFactory(appContext, httpClient, { session.server() }, { session.token() }, trackSource)
     }
 
     val playReporter: PlayReporter by lazy {
@@ -141,7 +151,21 @@ class AppGraph(context: Context) {
     }
 
     /** WorkManager crea los trabajos de descarga con estas dependencias (ver `OmniApp`). */
-    val workerFactory: OmniWorkerFactory = OmniWorkerFactory({ downloader }, { downloads })
+    val workerFactory: OmniWorkerFactory = OmniWorkerFactory({ downloader }, { downloads }, ::workAccount)
+
+    /**
+     * Para los trabajos en segundo plano: el sistema puede arrancar el proceso solo para ellos (sin la app ni el
+     * servicio), así que primero se carga la sesión guardada.
+     */
+    suspend fun workAccount(): WorkAccount {
+        session.restore()
+        if (!hasAccount()) return WorkAccount.NONE
+        return when (session.state.value) {
+            is SessionState.LoggedIn -> WorkAccount.ACTIVE
+            is SessionState.Expired -> WorkAccount.EXPIRED
+            SessionState.LoggedOut -> WorkAccount.NONE
+        }
+    }
 
     val playbackSync: PlaybackSync by lazy {
         PlaybackSync(api, db.playback(), connectivity, System::currentTimeMillis, active = ::hasAccount)
@@ -158,6 +182,8 @@ class AppGraph(context: Context) {
             connectivity = connectivity,
             active = ::hasAccount,
             offlineLiked = { db.collections().trackIds(Downloads.LIKES).toSet() },
+            // Un ♥ dado en la app también se descarga si «Tus me gusta» está descargada.
+            onSent = { appScope.launch { downloads.refreshIfMarked(Downloads.LIKES) } },
         )
     }
 

@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.LinearProgressIndicator
@@ -39,7 +38,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import dev.nimex.omniplayer.ui.LocalDeps
 import dev.nimex.omniplayer.ui.components.BackBar
+import dev.nimex.omniplayer.ui.components.ConfirmDialog
 import dev.nimex.omniplayer.ui.components.Cover
+import dev.nimex.omniplayer.ui.components.LogoutConfirmDialog
 import dev.nimex.omniplayer.ui.components.SectionTitle
 import dev.nimex.omniplayer.ui.components.formatBytes
 import dev.nimex.omniplayer.ui.theme.OmniColors
@@ -162,30 +163,11 @@ fun DownloadsScreen(onBack: () -> Unit, onOpenDownloaded: (String) -> Unit) {
             onConfirm = vm::removeAll,
             onDismiss = { confirm = null },
         )
-        Confirm.LOGOUT -> ConfirmDialog(
-            title = "¿Cerrar sesión?",
-            text = "Se borrarán las descargas de este móvil (${formatBytes(sum.bytes)}).",
-            action = "Cerrar sesión",
+        Confirm.LOGOUT -> LogoutConfirmDialog(
+            downloadedBytes = sum.bytes,
             onConfirm = vm::logout,
             onDismiss = { confirm = null },
         )
         null -> Unit
     }
-}
-
-@Composable
-private fun ConfirmDialog(title: String, text: String, action: String, onConfirm: () -> Unit, onDismiss: () -> Unit) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(title) },
-        text = { Text(text) },
-        confirmButton = {
-            TextButton(onClick = {
-                onDismiss()
-                onConfirm()
-            }) { Text(action, color = OmniColors.Orchid) }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancelar") } },
-        containerColor = OmniColors.Plum2,
-    )
 }

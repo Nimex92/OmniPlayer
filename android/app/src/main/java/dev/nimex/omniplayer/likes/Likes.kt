@@ -28,6 +28,8 @@ class Likes(
     private val active: () -> Boolean,
     /** Sin red: los «me gusta» que se conocen (los de la colección «likes» descargada). */
     private val offlineLiked: suspend () -> Set<String> = { emptySet() },
+    /** Tras mandar al servidor algún cambio (p. ej. para poner al día la colección «likes» descargada). */
+    private val onSent: suspend () -> Unit = {},
 ) {
     private val _liked = MutableStateFlow<Set<String>>(emptySet())
 
@@ -67,22 +69,30 @@ class Likes(
      * Manda lo pendiente. Se borra al recibir respuesta; un error de red, un 401 o un 5xx/429 lo dejan para otra
      * vez. Otro 4xx (p. ej. la canción ya no existe) no se arreglará reintentando: se descarta.
      */
-    suspend fun flush() = lock.withLock {
-        if (!connectivity.online.value || !active()) return@withLock
+    suspend fun flush() {
+        if (send()) onSent()
+    }
+
+    /** Manda lo pendiente; devuelve si el servidor recibió algún cambio. */
+    private suspend fun send(): Boolean = lock.withLock {
+        if (!connectivity.online.value || !active()) return@withLock false
+        var sent = false
         for (p in dao.all()) {
             try {
                 if (p.liked) api.like(p.trackId) else api.unlike(p.trackId)
+                sent = true
             } catch (e: CancellationException) {
                 throw e
             } catch (e: IOException) {
-                return@withLock
+                return@withLock sent
             } catch (e: ApiException) {
-                if (e.status == 401 || e.status == 429 || e.status >= 500) return@withLock
+                if (e.status == 401 || e.status == 429 || e.status >= 500) return@withLock sent
                 Log.w(TAG, "«Me gusta» descartado por el servidor (${e.status})")
             }
             // Solo si no ha cambiado mientras tanto: si no, va en el siguiente.
             dao.deleteIfUnchanged(p.trackId, p.liked)
         }
+        sent
     }
 
     /** Cierre de sesión: olvida los «me gusta» en memoria (la tabla se borra con la base de datos). */

@@ -52,12 +52,15 @@ fun OmniRoot(graph: AppGraph, player: PlayerConnection, user: User) {
             graph.restoredFor = user.id
             player.restoreOnOpen()
         }
-        try {
-            graph.downloads.enqueue()
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            // WorkManager no disponible: lo retoma la sincronización periódica o el siguiente arranque.
+        // Lo descargado se compara con el servidor al abrir (sin esperar: no retrasa nada de lo demás).
+        graph.appScope.launch {
+            try {
+                graph.downloads.refreshAndEnqueue()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // WorkManager no disponible: lo retoma la sincronización periódica o el siguiente arranque.
+            }
         }
         graph.likes.refresh()
     }

@@ -14,6 +14,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
 import okhttp3.OkHttpClient
@@ -349,5 +351,75 @@ class SessionRepositoryTest {
         assertNull(db.playback().load())
         assertTrue(r.canWriteLocal())
         db.close()
+    }
+
+    // --- restore() de uno en uno ---
+
+    @Test fun dosRestoreALaVezConBorradoPendienteSoloBorranUnaVez() = runBlocking {
+        // Un cierre de sesión anterior dejó el borrado a medias.
+        SessionStore(dataStore, FakeCipher()).save(serverUrl, "tok", dev.nimex.omniplayer.api.User("u1", "a@x.org", "A", "user"))
+        SessionStore(dataStore, FakeCipher()).markWipePending()
+        val entered = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val calls = java.util.concurrent.atomic.AtomicInteger()
+        val r = newRepo(onLogout = {
+            calls.incrementAndGet()
+            entered.complete(Unit)
+            gate.await()
+        })
+        val first = launch(Dispatchers.IO) { r.restore() }
+        withTimeout(5000) { entered.await() }
+        val second = launch(Dispatchers.IO) { r.restore() }
+        delay(300)
+        assertEquals("el borrado se lanza una sola vez", 1, calls.get())
+        assertTrue("sigue borrando mientras no termine", r.isWiping())
+        assertFalse(r.ready.value)
+        gate.complete(Unit)
+        withTimeout(5000) { first.join(); second.join() }
+        assertEquals(1, calls.get())
+        assertFalse(r.isWiping())
+        assertTrue(r.ready.value)
+        assertEquals(SessionState.LoggedOut, r.state.value)
+    }
+
+    // --- almacén dañado ---
+
+    @Test fun unAlmacenDanadoSeTrataComoSinSesionYDejaVolverAEntrar() = runBlocking {
+        val broken = File(file.parentFile, "roto-${UUID.randomUUID()}.preferences_pb").apply { writeBytes(byteArrayOf(1, 2, 3, 4, 5, 6, 7)) }
+        val store = PreferenceDataStoreFactory.create(
+            corruptionHandler = SessionStore.corruptionHandler(),
+            scope = CoroutineScope(Dispatchers.IO + job),
+        ) { broken }
+        val r = SessionRepository(
+            SessionStore(store, FakeCipher()),
+            { url -> OmniApi(url, OkHttpClient(), { null }, Dispatchers.IO) },
+            { logoutCalls++ },
+            CoroutineScope(UnconfinedTestDispatcher()),
+            allowInsecureLocal = true,
+        )
+        r.restore()
+        assertTrue(r.ready.value)
+        assertEquals(SessionState.LoggedOut, r.state.value)
+        enqueue(sessionJson)
+        assertTrue("se puede volver a entrar", r.login(serverUrl, "ana@x.org", "p").isSuccess)
+        assertEquals(0, logoutCalls)
+    }
+
+    @Test fun unErrorAlLeerLaSesionNoTumbaLaApp() = runBlocking {
+        val failing = object : DataStore<Preferences> {
+            override val data = kotlinx.coroutines.flow.flow<Preferences> { throw java.io.IOException("disco roto") }
+            override suspend fun updateData(transform: suspend (t: Preferences) -> Preferences): Preferences =
+                throw java.io.IOException("disco roto")
+        }
+        val r = SessionRepository(
+            SessionStore(failing, FakeCipher()),
+            { url -> OmniApi(url, OkHttpClient(), { null }, Dispatchers.IO) },
+            { logoutCalls++ },
+            CoroutineScope(UnconfinedTestDispatcher()),
+            allowInsecureLocal = true,
+        )
+        r.restore()
+        assertTrue(r.ready.value)
+        assertEquals(SessionState.LoggedOut, r.state.value)
     }
 }

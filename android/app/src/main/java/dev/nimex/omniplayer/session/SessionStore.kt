@@ -2,9 +2,11 @@ package dev.nimex.omniplayer.session
 
 import android.util.Base64
 import androidx.datastore.core.DataStore
+import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.stringPreferencesKey
 import dev.nimex.omniplayer.api.User
 import kotlinx.coroutines.flow.first
@@ -13,14 +15,17 @@ import kotlinx.coroutines.flow.first
 data class StoredSession(val serverUrl: String, val token: String?, val user: User?, val email: String?, val userId: String? = null, val wipePending: Boolean = false)
 
 class SessionStore(private val dataStore: DataStore<Preferences>, private val cipher: TokenCipher) {
-    private companion object {
-        val SERVER = stringPreferencesKey("serverUrl")
-        val EMAIL = stringPreferencesKey("userEmail")
-        val NAME = stringPreferencesKey("userName")
-        val ID = stringPreferencesKey("userId")
-        val ROLE = stringPreferencesKey("role")
-        val WIPE_PENDING = booleanPreferencesKey("wipePending")
-        val TOKEN = stringPreferencesKey("token") // cifrado, en Base64
+    companion object {
+        /** Si el archivo de la sesión está dañado se empieza de cero (sin sesión) en vez de dejar la app en blanco. */
+        fun corruptionHandler() = ReplaceFileCorruptionHandler { emptyPreferences() }
+
+        private val SERVER = stringPreferencesKey("serverUrl")
+        private val EMAIL = stringPreferencesKey("userEmail")
+        private val NAME = stringPreferencesKey("userName")
+        private val ID = stringPreferencesKey("userId")
+        private val ROLE = stringPreferencesKey("role")
+        private val WIPE_PENDING = booleanPreferencesKey("wipePending")
+        private val TOKEN = stringPreferencesKey("token") // cifrado, en Base64
     }
 
     suspend fun load(): StoredSession? {

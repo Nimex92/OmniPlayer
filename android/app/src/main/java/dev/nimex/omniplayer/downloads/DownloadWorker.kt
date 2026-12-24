@@ -30,8 +30,21 @@ class DownloadWorker(
     context: Context,
     params: WorkerParameters,
     private val downloader: Downloader,
+    /** Carga la sesión guardada (el proceso puede haber arrancado solo para este trabajo) y dice qué cuenta hay. */
+    private val account: suspend () -> WorkAccount,
 ) : CoroutineWorker(context, params) {
-    override suspend fun doWork(): Result = when (downloader.run()) {
+    override suspend fun doWork(): Result {
+        when (account()) {
+            // Sin sesión no hay nada que bajar.
+            WorkAccount.NONE -> return Result.success()
+            // Caducada: no se toca nada; al volver a entrar se encola de nuevo.
+            WorkAccount.EXPIRED -> return Result.failure()
+            WorkAccount.ACTIVE -> Unit
+        }
+        return download()
+    }
+
+    private suspend fun download(): Result = when (downloader.run()) {
         Downloader.Outcome.DONE, Downloader.Outcome.STOPPED -> Result.success()
         Downloader.Outcome.RETRY -> Result.retry()
         // Sesión caducada: se para aquí y se conserva lo bajado; el siguiente `enqueue()` (al volver a entrar o en
@@ -145,7 +158,14 @@ class Downloader(
                 part.delete()
                 return null
             }
+            val contentType = response.header("Content-Type")
+            if (!isAudio(contentType)) {
+                // Una página de error de un proxy, un portal cautivo, un reto anti-bots…: no es la canción.
+                return markFailed(id, part, "El servidor no ha devuelto audio")
+            }
             val body = response.body ?: return markFailed(id, part, "Respuesta vacía")
+            // Tamaño total de la canción si el servidor lo dice (para no dar por buena una descarga cortada).
+            val expected = if (append) rangeTotal(response) else body.contentLength().takeIf { it >= 0 }
             (if (append) part.sink(append = true) else part.sink()).buffer().use { out ->
                 val source = body.source()
                 val buffer = okio.Buffer()
@@ -157,7 +177,10 @@ class Downloader(
                     out.write(buffer, read)
                 }
             }
-            return finish(id, part, extensionFor(response.header("Content-Type")))
+            if (expected != null && part.length() != expected) {
+                return markFailed(id, part, "La descarga no ha llegado completa")
+            }
+            return finish(id, part, extensionFor(contentType))
         }
     }
 
@@ -187,6 +210,10 @@ class Downloader(
         return Step.FAILED
     }
 
+    /** Total de `Content-Range: bytes a-b/total` (null si es `*` o no viene). */
+    private fun rangeTotal(response: Response): Long? =
+        response.header("Content-Range")?.substringAfterLast('/', "")?.trim()?.toLongOrNull()
+
     private fun rangeStart(response: Response): Long? =
         response.header("Content-Range")?.let { RANGE.find(it)?.groupValues?.get(1)?.toLongOrNull() }
 
@@ -206,6 +233,12 @@ class Downloader(
     companion object {
         private const val CHUNK = 64L * 1024
         private val RANGE = Regex("""bytes\s+(\d+)-""")
+
+        /** Solo se guarda lo que el servidor dice que es audio (o binario sin más). */
+        fun isAudio(contentType: String?): Boolean {
+            val type = contentType?.substringBefore(';')?.trim()?.lowercase() ?: return false
+            return type.startsWith("audio/") || type == "application/octet-stream"
+        }
 
         /** Extensión del archivo según el `Content-Type` del servidor. */
         fun extensionFor(contentType: String?): String =

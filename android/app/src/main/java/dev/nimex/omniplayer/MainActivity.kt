@@ -12,6 +12,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
+import dev.nimex.omniplayer.data.DownloadSummary
 import dev.nimex.omniplayer.session.SessionState
 import dev.nimex.omniplayer.ui.OmniRoot
 import dev.nimex.omniplayer.ui.PlayerConnection
@@ -33,12 +34,14 @@ class MainActivity : ComponentActivity() {
                 val ready by session.ready.collectAsState()
                 val state by session.state.collectAsState()
                 val scope = rememberCoroutineScope()
+                val downloaded by graph.downloads.progress.collectAsState(DownloadSummary(0, 0, 0, 0))
                 LaunchedEffect(Unit) { session.restore() }
                 if (!ready) {
                     Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background))
                 } else when (val s = state) {
                     is SessionState.LoggedIn -> OmniRoot(graph, connection, s.user)
                     else -> LoginScreen(
+                        downloadedBytes = downloaded.bytes,
                         initialServer = session.lastServer,
                         initialEmail = (s as? SessionState.Expired)?.email ?: session.lastEmail,
                         sessionExpired = s is SessionState.Expired,
