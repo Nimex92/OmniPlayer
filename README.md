@@ -31,6 +31,59 @@ pnpm test:all   # tipos, lint, tests del servidor y de la web, y E2E (Playwright
 
 Las pruebas generan su propio audio con ffmpeg; nunca usan la música real.
 
+## App de Android
+
+App nativa (Kotlin, Jetpack Compose, Media3) sobre la misma API, con Android Auto, descargas y modo sin conexión.
+El proyecto está en `android/`.
+
+**Requisitos:** JDK 21 y Android SDK (plataforma 35 y build-tools). Con las rutas de tu entorno cargadas
+(`source ~/Android/env.sh`, que define `JAVA_HOME` y `ANDROID_HOME`).
+
+**Compilar:**
+
+```bash
+source ~/Android/env.sh
+cd android
+./gradlew assembleRelease
+```
+
+El APK queda en `android/app/build/outputs/apk/release/app-release.apk`. Se firma con la clave descrita más abajo;
+si no existe `android/keystore.properties` la compilación funciona igual, pero el APK sale **sin firmar** y no se
+puede instalar.
+
+**Instalar** (con la depuración USB activada en el móvil):
+
+```bash
+adb install -r android/app/build/outputs/apk/release/app-release.apk
+```
+
+Por wifi, con «Depuración inalámbrica» (Opciones de desarrollador): en el móvil, «Vincular dispositivo con código»
+y luego:
+
+```bash
+adb pair IP-DEL-MOVIL:PUERTO-DE-VINCULACION    # pide el código de seis cifras
+adb connect IP-DEL-MOVIL:PUERTO                # el puerto que muestra la pantalla principal de Depuración inalámbrica
+adb install -r android/app/build/outputs/apk/release/app-release.apk
+```
+
+`-r` reinstala conservando los datos, siempre que el APK esté firmado con la misma clave.
+
+**Primer inicio de sesión:** escribe la dirección del servidor con `https` (por ejemplo `https://tu-servidor`) y
+entra con tu propia cuenta. Cada persona inicia sesión con la suya; la app guarda un token, no la contraseña.
+
+**Android Auto:** para que el coche vea una app instalada fuera de Play Store hay que permitir las fuentes
+desconocidas: Android Auto → Ajustes → tocar 10 veces «Versión» → menú ⋮ → «Ajustes de desarrollador» →
+activar «Fuentes desconocidas».
+
+**Sin conexión:** funcionan las canciones descargadas, la biblioteca y las listas ya sincronizadas, y las escuchas
+se guardan y se envían al servidor cuando vuelve la conexión. Lo que no está descargado necesita red.
+**Cerrar sesión borra las descargas** de ese móvil.
+
+**Clave de firma:** vive fuera del repositorio, en `~/Android/keystores/omniplayer.jks`, y su contraseña solo en
+`android/keystore.properties` (ambos ignorados por git). Haz copia de las dos cosas en un lugar seguro: si se
+pierde la clave, el APK nuevo no podrá actualizar al instalado y habrá que desinstalar y reinstalar, lo que
+**borra las descargas**.
+
 ## Despliegue (servidor de casa)
 
 1. `git clone` en el servidor y `cp .env.example .env`; rellena `ADMIN_EMAIL` y revisa las rutas:

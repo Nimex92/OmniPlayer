@@ -8,3 +8,6 @@ playwright-report
 /data
 /music
 *.tsbuildinfo
+
+/android/keystore.properties
+*.jks
