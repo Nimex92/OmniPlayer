@@ -12,6 +12,8 @@ import { LikeButton } from '../library/LikeButton.tsx';
 import { TrackVideo } from './TrackVideo.tsx';
 import { VideoSetting } from './VideoSetting.tsx';
 import { useVideoSetting } from './videoSetting.ts';
+import { DevicesButton } from './DevicesButton.tsx';
+import { RemoteBanner } from './RemoteBanner.tsx';
 
 /**
  * Reproductor a pantalla completa, teñido con el color de la portada.
@@ -53,6 +55,7 @@ export function NowPlaying() {
       </Link>
     </header>
   );
+  const banner = <RemoteBanner className="mt-3 rounded-md" />;
 
   const controls = (
     <div className="flex flex-col">
@@ -84,6 +87,9 @@ export function NowPlaying() {
 
   const settings = (
     <div className="flex flex-col gap-3">
+      <div className="flex justify-end">
+        <DevicesButton withLabel className="" />
+      </div>
       <QualitySetting />
       <VideoSetting />
     </div>
@@ -101,7 +107,10 @@ export function NowPlaying() {
         <>
           <TrackVideo track={track} />
           <div className="relative">
-            <div className="absolute inset-x-0 top-0 z-10 mx-auto max-w-md px-6 pt-[max(1rem,env(safe-area-inset-top))] md:max-w-5xl md:px-10">{header}</div>
+            <div className="absolute inset-x-0 top-0 z-10 mx-auto max-w-md px-6 pt-[max(1rem,env(safe-area-inset-top))] md:max-w-5xl md:px-10">
+              {header}
+              {banner}
+            </div>
             {/* La primera pantalla entera, con los controles abajo (móvil) o en su centro (escritorio); los ajustes, debajo. */}
             <div className="flex h-dvh items-end justify-center px-6 pb-[max(2rem,env(safe-area-inset-bottom))] md:items-center md:pb-0">
               <div className="w-full max-w-md md:max-w-lg">{controls}</div>
@@ -112,6 +121,7 @@ export function NowPlaying() {
       ) : (
         <div className="mx-auto flex min-h-full max-w-md flex-col px-6 pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1.5rem,env(safe-area-inset-bottom))] md:max-w-5xl md:px-10">
           {header}
+          {banner}
           <div className="flex flex-1 flex-col md:grid md:grid-cols-[minmax(0,1fr)_minmax(0,24rem)] md:items-center md:gap-12">
             <div className="my-8 md:my-10">
               <Cover

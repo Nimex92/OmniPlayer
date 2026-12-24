@@ -6,6 +6,8 @@ import { Next, PlayPause, Prev, RepeatButton, ShuffleButton } from './Controls.t
 import { Seek } from './Seek.tsx';
 import { VolumeControl } from './Volume.tsx';
 import { NowPlaying } from './NowPlaying.tsx';
+import { DevicesButton } from './DevicesButton.tsx';
+import { RemoteBanner } from './RemoteBanner.tsx';
 import { LikeButton } from '../library/LikeButton.tsx';
 import { useCoverColor } from '../ui/coverColor.ts';
 
@@ -36,13 +38,17 @@ export function PlayerDock() {
       <section
         aria-label="Reproductor"
         style={{ '--tint': color } as CSSProperties}
-        className="fixed inset-x-2 bottom-[calc(4.25rem+env(safe-area-inset-bottom))] z-30 overflow-hidden rounded-lg bg-[color-mix(in_oklab,var(--tint)_75%,var(--color-ink))] shadow-xl shadow-black/50 md:static md:col-span-2 md:overflow-visible md:rounded-none md:bg-ink md:shadow-none"
+        className="fixed inset-x-2 bottom-[calc(4.25rem+env(safe-area-inset-bottom))] z-30 overflow-hidden rounded-lg bg-[color-mix(in_oklab,var(--tint)_75%,var(--color-ink))] shadow-xl shadow-black/50 md:relative md:inset-auto md:col-span-2 md:overflow-visible md:rounded-none md:bg-ink md:shadow-none"
       >
-        {notice && (
-          <p role="status" className="bg-orchid/25 px-4 py-2 text-sm md:absolute md:inset-x-0 md:bottom-full md:mx-2 md:rounded-t-lg">
-            {notice}
-          </p>
-        )}
+        {/* Avisos y «Escuchando en…»: arriba en el móvil; en escritorio, pegados encima de la barra. */}
+        <div className="md:absolute md:inset-x-0 md:bottom-full md:mx-2 md:overflow-hidden md:rounded-t-lg">
+          {notice && (
+            <p role="status" className="bg-orchid/25 px-4 py-2 text-sm">
+              {notice}
+            </p>
+          )}
+          <RemoteBanner />
+        </div>
         <div className="flex items-center gap-2 p-2 md:grid md:h-[4.5rem] md:grid-cols-[minmax(0,1fr)_minmax(0,40rem)_minmax(0,1fr)] md:gap-4 md:px-2 md:py-0">
           <div className="flex min-w-0 flex-1 items-center gap-2 md:gap-3">
             <button type="button" onClick={() => setExpanded(true)} aria-label="Abrir reproductor" className="flex min-w-0 items-center gap-3 text-left">
@@ -55,8 +61,9 @@ export function PlayerDock() {
             <LikeButton track={track} className="size-9 md:size-8" />
           </div>
 
-          {/* Móvil: reproducir y siguiente, sin círculo */}
+          {/* Móvil: dispositivos, reproducir y siguiente, sin círculo */}
           <div className="flex items-center md:hidden">
+            <DevicesButton className="size-10" />
             <PlayPause size="plain" />
             <Next className="size-10 text-fog" />
           </div>
@@ -74,6 +81,7 @@ export function PlayerDock() {
           </div>
 
           <div className="hidden items-center justify-end gap-2 pr-2 md:flex">
+            <DevicesButton />
             <VolumeControl />
             <button type="button" onClick={() => setExpanded(true)} aria-label="Ampliar reproductor" className="grid size-8 place-items-center text-haze hover:text-fog">
               <Maximize2 className="size-4" aria-hidden />

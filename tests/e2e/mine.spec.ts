@@ -102,6 +102,8 @@ test('seguir por donde iba en otro dispositivo, en pausa y en la misma canción'
   const saved = page.waitForResponse((r) => r.url().endsWith('/api/v1/me/playback') && r.request().method() === 'PUT');
   await songs(page).getByRole('button', { name: /^One Step Closer/ }).click();
   await saved;
+  // Este dispositivo ya no está (si siguiera abierto, el otro haría de mando).
+  await page.close();
 
   const ctx = await browser.newContext();
   const other = await ctx.newPage();
@@ -131,7 +133,8 @@ test('y al revés: lo que suena en el otro dispositivo gana al recargar este, au
   await login(other, ADMIN.email, ADMIN.password);
   await expect(player(other)).toContainText('One Step Closer');
   await openAlbum(other, 'Hybrid Theory');
-  saved = putPlayback(other);
+  // `other` hace de mando: la canción suena (y se guarda) en este.
+  saved = putPlayback(page);
   await songs(other).getByRole('button', { name: /^Papercut/ }).click();
   await saved;
   await ctx.close();
