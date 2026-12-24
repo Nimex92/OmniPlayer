@@ -88,6 +88,7 @@ fun OmniRoot(graph: AppGraph, player: PlayerConnection, user: User) {
                 }
             },
             likeToggle = { id, liked -> graph.appScope.launch { graph.likes.set(id, liked) } },
+            appScope = graph.appScope,
             logout = { graph.appScope.launch { graph.session.logout() } },
         )
     }

@@ -6,7 +6,11 @@ import dev.nimex.omniplayer.api.Album
 import dev.nimex.omniplayer.api.LibraryApi
 import dev.nimex.omniplayer.api.Track
 import dev.nimex.omniplayer.data.OfflineLibrary
+import dev.nimex.omniplayer.downloads.DownloadControls
 import dev.nimex.omniplayer.likes.Likes
+import dev.nimex.omniplayer.ui.Messages
+import dev.nimex.omniplayer.ui.collection.downloadSingleTrack
+import kotlinx.coroutines.CoroutineScope
 import dev.nimex.omniplayer.playback.Connectivity
 import dev.nimex.omniplayer.ui.attempt
 import kotlinx.coroutines.async
@@ -37,6 +41,10 @@ class ArtistViewModel(
     private val connectivity: Connectivity,
     private val offline: OfflineLibrary,
     private val likes: Likes,
+    private val downloads: DownloadControls,
+    private val messages: Messages,
+    /** Ámbito de la app para el ♥ (null en las pruebas: el del `ViewModel`). */
+    private val appScope: CoroutineScope? = null,
 ) : ViewModel() {
     private val _state = MutableStateFlow(ArtistState())
     val state: StateFlow<ArtistState> = _state.asStateFlow()
@@ -82,6 +90,10 @@ class ArtistViewModel(
     }
 
     fun toggleLike(track: Track) {
-        viewModelScope.launch { likes.set(track.id, track.id !in likes.liked.value) }
+        (appScope ?: viewModelScope).launch { likes.set(track.id, track.id !in likes.liked.value) }
+    }
+
+    fun downloadTrack(track: Track) {
+        viewModelScope.launch { downloadSingleTrack(downloads, messages, track) }
     }
 }

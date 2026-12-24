@@ -26,7 +26,9 @@ import dev.nimex.omniplayer.ui.components.shelf
 @Composable
 fun ArtistScreen(id: String, onBack: () -> Unit, onOpenAlbum: (String) -> Unit) {
     val deps = LocalDeps.current
-    val vm: ArtistViewModel = viewModel { ArtistViewModel(id, deps.api, deps.connectivity, deps.offline, deps.likes) }
+    val vm: ArtistViewModel = viewModel { 
+        ArtistViewModel(id, deps.api, deps.connectivity, deps.offline, deps.likes, deps.downloads, deps.messages, deps.appScope)
+    }
     val s by vm.state.collectAsStateWithLifecycle()
     val liked by vm.liked.collectAsStateWithLifecycle()
     val done by vm.downloadedIds.collectAsStateWithLifecycle()
@@ -57,7 +59,7 @@ fun ArtistScreen(id: String, onBack: () -> Unit, onOpenAlbum: (String) -> Unit) 
                 current = now.track?.id == t.id,
                 onClick = { deps.play(s.top, i, false, true) },
                 onLike = { vm.toggleLike(t) },
-                onDownload = null,
+                onDownload = { vm.downloadTrack(t) },
             )
         }
         shelf("Álbumes", s.albums) { _, a ->

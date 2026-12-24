@@ -53,10 +53,14 @@ class Likes(
 
     /** Marca o quita el ♥ de [trackId]. */
     suspend fun set(trackId: String, liked: Boolean) {
-        if (!active()) return
-        _liked.update { if (liked) it + trackId else it - trackId }
-        dao.upsert(PendingLikeEntity(trackId, liked))
-        if (connectivity.online.value) flush()
+        val written = lock.withLock {
+            // Justo antes de escribir: si el cierre de sesión ya empezó, no se apunta nada.
+            if (!active()) return@withLock false
+            _liked.update { if (liked) it + trackId else it - trackId }
+            dao.upsert(PendingLikeEntity(trackId, liked))
+            true
+        }
+        if (written && connectivity.online.value) flush()
     }
 
     /**

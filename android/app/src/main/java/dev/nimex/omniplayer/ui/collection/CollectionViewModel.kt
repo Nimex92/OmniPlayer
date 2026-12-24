@@ -13,6 +13,7 @@ import dev.nimex.omniplayer.ui.Messages
 import dev.nimex.omniplayer.ui.attempt
 import dev.nimex.omniplayer.ui.components.formatDuration
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -58,6 +59,8 @@ class CollectionViewModel(
     private val downloads: DownloadControls,
     private val likes: Likes,
     private val messages: Messages,
+    /** Ámbito de la app para el ♥ (null en las pruebas: el del `ViewModel`). */
+    private val appScope: CoroutineScope? = null,
 ) : ViewModel() {
     val key: String = when (kind) {
         CollectionKind.ALBUM -> "album:$id"
@@ -183,20 +186,26 @@ class CollectionViewModel(
     }
 
     fun downloadTrack(track: Track) {
-        viewModelScope.launch {
-            try {
-                downloads.mark("track:${track.id}", track.title, track.id.takeIf { track.hasCover })
-                messages.show("Descargando «${track.title}»")
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                messages.show("No se ha podido descargar. Comprueba la conexión.")
-            }
-        }
+        viewModelScope.launch { downloadSingleTrack(downloads, messages, track) }
     }
 
+    /** En [likeScope] (el de la app): el ♥ se apunta aunque se salga de la pantalla. */
     fun toggleLike(track: Track) {
-        viewModelScope.launch { likes.set(track.id, track.id !in likes.liked.value) }
+        likeScope.launch { likes.set(track.id, track.id !in likes.liked.value) }
+    }
+
+    private val likeScope get() = appScope ?: viewModelScope
+}
+
+/** «Descargar esta canción»: marca `track:<id>` y avisa de cómo ha ido. */
+suspend fun downloadSingleTrack(downloads: DownloadControls, messages: Messages, track: Track) {
+    try {
+        downloads.mark("track:${track.id}", track.title, track.id.takeIf { track.hasCover })
+        messages.show("Descargando «${track.title}»")
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        messages.show("No se ha podido descargar. Comprueba la conexión.")
     }
 }
 

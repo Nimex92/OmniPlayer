@@ -13,6 +13,8 @@ import dev.nimex.omniplayer.ui.Messages
 import dev.nimex.omniplayer.ui.collection.CollectionKind
 import dev.nimex.omniplayer.ui.collection.CollectionViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -87,5 +89,20 @@ class LikesViewModelTest {
         likes.set("t3", true)
         assertEquals(listOf(PendingLikeEntity("t3", true)), dao.all())
         assertTrue("t3" in likes.liked.value)
+    }
+
+    @Test
+    fun siElCierreDeSesionEmpiezaMientrasSeMandaNoSeApuntaElSiguiente() = runTest(main.dispatcher) {
+        var active = true
+        val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
+        api.likeGate = gate
+        val likes = Likes(api, dao, FakeConnectivity(true), active = { active })
+        launch { likes.set("t1", true) } // se queda mandando t1
+        launch { likes.set("t2", true) } // espera su turno
+        active = false // empieza el cierre de sesión
+        gate.complete(Unit)
+        advanceUntilIdle()
+        assertTrue(dao.all().none { it.trackId == "t2" })
+        assertTrue("t2" !in likes.liked.value)
     }
 }

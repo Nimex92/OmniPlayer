@@ -171,7 +171,8 @@ class ScreensTest {
         api = library, connectivity = net, offline = offline, downloads = downloads, likes = likes,
         messages = messages, player = player, coverUrl = ::coverFile,
         play = { tracks, start, shuffle, _ -> player.playQueue(tracks, start, shuffle) },
-        likeToggle = { _, _ -> }, logout = {},
+        likeToggle = { _, _ -> }, appScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Unconfined),
+        logout = {},
     )
 
     private fun waitFor(text: String) = compose.waitUntil(5_000) {

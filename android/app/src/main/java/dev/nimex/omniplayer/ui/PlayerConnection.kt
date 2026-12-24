@@ -3,6 +3,8 @@ package dev.nimex.omniplayer.ui
 import android.content.ComponentName
 import android.content.Context
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import androidx.core.content.ContextCompat
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
@@ -10,6 +12,7 @@ import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionCommand
 import androidx.media3.session.SessionToken
+import com.google.common.util.concurrent.ListenableFuture
 import dev.nimex.omniplayer.api.Track
 import dev.nimex.omniplayer.playback.PlaybackService
 import dev.nimex.omniplayer.playback.toRequestItem
@@ -46,13 +49,14 @@ interface PlayerControls {
 
 /**
  * Envuelve el `MediaController` conectado a [PlaybackService]. Lo que se pide antes de conectar se hace al
- * conectar. Una por actividad: hay que llamar a [release] en `onDestroy`.
+ * conectar. Si no conecta o se pierde la conexión (p. ej. el servicio muere), vuelve a conectar unas pocas veces.
+ * Una por actividad: hay que llamar a [release] en `onDestroy`.
  */
-class PlayerConnection(context: Context) : PlayerControls {
-    private val future = MediaController.Builder(
-        context,
-        SessionToken(context, ComponentName(context, PlaybackService::class.java)),
-    ).buildAsync()
+class PlayerConnection(private val context: Context) : PlayerControls {
+    private val token = SessionToken(context, ComponentName(context, PlaybackService::class.java))
+    private val handler = Handler(Looper.getMainLooper())
+    private lateinit var future: ListenableFuture<MediaController>
+    private var retries = 0
     private var controller: MediaController? = null
     private val pending = ArrayList<(MediaController) -> Unit>()
     private var released = false
@@ -65,19 +69,50 @@ class PlayerConnection(context: Context) : PlayerControls {
     }
 
     init {
-        future.addListener({
-            if (released) return@addListener
+        connect()
+    }
+
+    private fun connect() {
+        val f = MediaController.Builder(context, token)
+            .setListener(object : MediaController.Listener {
+                override fun onDisconnected(controller: MediaController) = lost(controller)
+            })
+            .buildAsync()
+        future = f
+        f.addListener({
+            if (released || future !== f) return@addListener
             val c = try {
-                future.get()
+                f.get()
             } catch (e: ExecutionException) {
+                retry()
                 return@addListener
             }
+            retries = 0
             controller = c
             c.addListener(listener)
             publish(c)
             pending.forEach { it(c) }
             pending.clear()
         }, ContextCompat.getMainExecutor(context))
+    }
+
+    /** Se ha perdido la conexión con el servicio: los mandos esperan a la nueva. */
+    private fun lost(c: MediaController) {
+        if (released || controller !== c) return
+        c.removeListener(listener)
+        controller = null
+        _nowPlaying.value = NowPlaying()
+        retry()
+    }
+
+    private fun retry() {
+        if (released || retries >= MAX_RETRIES) return
+        retries++
+        handler.postDelayed({
+            if (released) return@postDelayed
+            MediaController.releaseFuture(future)
+            connect()
+        }, RETRY_DELAY_MS * retries)
     }
 
     private fun withController(action: (MediaController) -> Unit) {
@@ -155,9 +190,15 @@ class PlayerConnection(context: Context) : PlayerControls {
 
     fun release() {
         released = true
+        handler.removeCallbacksAndMessages(null)
         pending.clear()
         controller?.removeListener(listener)
         controller = null
         MediaController.releaseFuture(future)
+    }
+
+    private companion object {
+        const val MAX_RETRIES = 3
+        const val RETRY_DELAY_MS = 500L
     }
 }

@@ -70,6 +70,9 @@ class PlaybackService : MediaLibraryService() {
      */
     private var pendingShuffleOrder: List<Int>? = null
 
+    /** Cambios de cola, para no pisar con la cola guardada lo que el usuario acaba de poner. */
+    private val restoreGuard = RestoreGuard()
+
     // Escucha en curso: si está abierta y cuánto se ha oído de verdad (sin contar pausas ni saltos).
     private var playOpen = false
     private var listenedMs = 0L
@@ -211,6 +214,7 @@ class PlaybackService : MediaLibraryService() {
 
         override fun onTimelineChanged(timeline: Timeline, reason: Int) {
             if (reason != Player.TIMELINE_CHANGE_REASON_PLAYLIST_CHANGED) return
+            restoreGuard.queueChanged()
             val order = pendingShuffleOrder ?: return
             pendingShuffleOrder = null
             if (order.size == player.mediaItemCount && player.shuffleModeEnabled) {
@@ -226,7 +230,8 @@ class PlaybackService : MediaLibraryService() {
     private suspend fun restoreOnOpen() {
         graph.session.restore()
         accountWatch.prime(graph.session.state.value, serverKey())
-        if (!hasAccount() || player.isPlaying) return
+        if (!hasAccount() || player.playWhenReady) return
+        val token = restoreGuard.begin()
         val state = graph.playbackSync.restoreOnOpen(isPlaying = false) ?: return
         val items = try {
             itemsFor(state)
@@ -234,8 +239,8 @@ class PlaybackService : MediaLibraryService() {
             Log.w(TAG, "No se puede cargar la cola guardada", e)
             return
         }
-        // Mientras se pedía al servidor puede haber empezado a sonar algo (o haberse cerrado la sesión).
-        if (player.isPlaying || !hasAccount()) return
+        // Mientras se pedía al servidor el usuario puede haber puesto otra cola (o haberse cerrado la sesión).
+        if (!restoreGuard.canRestore(token, player.playWhenReady) || !hasAccount()) return
         player.restore(state, items)
     }
 
@@ -346,7 +351,12 @@ class PlaybackService : MediaLibraryService() {
             mediaSession: MediaSession,
             controller: MediaSession.ControllerInfo,
             mediaItems: MutableList<MediaItem>,
-        ): ListenableFuture<MutableList<MediaItem>> = scope.future { resolve(mediaItems) }
+        ): ListenableFuture<MutableList<MediaItem>> = scope.future {
+            // Cola nueva desde un controlador: lo pendiente de reanudar o restaurar ya no vale.
+            restoreGuard.queueChanged()
+            pendingShuffleOrder = null
+            resolve(mediaItems)
+        }
 
         /** Play desde los auriculares o el coche sin abrir la app: lo más reciente entre lo local y el servidor. */
         override fun onPlaybackResumption(

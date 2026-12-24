@@ -33,7 +33,9 @@ import dev.nimex.omniplayer.ui.theme.OmniColors
 fun CollectionScreen(kind: CollectionKind, id: String?, onBack: () -> Unit) {
     val deps = LocalDeps.current
     val vm: CollectionViewModel = viewModel {
-        CollectionViewModel(kind, id, deps.api, deps.connectivity, deps.offline, deps.downloads, deps.likes, deps.messages)
+        CollectionViewModel(kind, id, deps.api, deps.connectivity, deps.offline, deps.downloads, deps.likes, deps.messages,
+            deps.appScope,
+        )
     }
     val s by vm.state.collectAsStateWithLifecycle()
     val liked by vm.liked.collectAsStateWithLifecycle()

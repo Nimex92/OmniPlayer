@@ -63,7 +63,12 @@ class FakeLibraryApi : LibraryApi {
     }
     override suspend fun likedTracks(): List<Track> { hit("likedTracks"); return listOf(track("t1")) }
     override suspend fun likedIds(): Set<String> { hit("likedIds"); return emptySet() }
-    override suspend fun like(trackId: String) = hit("like:$trackId")
+    /** Si no es null, `like` espera a que se complete (para probar lo que pasa mientras tanto). */
+    var likeGate: kotlinx.coroutines.CompletableDeferred<Unit>? = null
+    override suspend fun like(trackId: String) {
+        likeGate?.await()
+        hit("like:$trackId")
+    }
     override suspend fun unlike(trackId: String) = hit("unlike:$trackId")
     override suspend fun playlists(): List<Playlist> { hit("playlists"); return emptyList() }
     override suspend fun playlist(id: String): PlaylistDetail { hit("playlist:$id"); throw IOException("no") }

@@ -1,6 +1,7 @@
 package dev.nimex.omniplayer.ui
 
 import androidx.compose.runtime.staticCompositionLocalOf
+import kotlinx.coroutines.CoroutineScope
 import dev.nimex.omniplayer.api.LibraryApi
 import dev.nimex.omniplayer.api.Track
 import dev.nimex.omniplayer.data.OfflineLibrary
@@ -23,6 +24,8 @@ class UiDeps(
     val play: (tracks: List<Track>, start: Int, shuffle: Boolean, tapped: Boolean) -> Unit,
     /** ♥ fuera de una pantalla con `ViewModel` propio (búsqueda, reproductor). */
     val likeToggle: (trackId: String, liked: Boolean) -> Unit,
+    /** Trabajo que sigue aunque se cierre la pantalla (♥). */
+    val appScope: CoroutineScope,
     /** Cierra la sesión (borra las descargas). */
     val logout: () -> Unit,
 )
