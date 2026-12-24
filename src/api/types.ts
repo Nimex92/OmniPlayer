@@ -107,7 +107,28 @@ export interface ExternalTrack {
   artist: string;
   album: string;
   durationMs: number;
-  inWishlist: boolean;
+  /** La canción de tu biblioteca, si ya la tienes. */
+  trackId: string | null;
+}
+export type DownloadStatus = 'queued' | 'searching' | 'downloading' | 'tagging' | 'done' | 'failed';
+export interface DownloadJob {
+  id: string;
+  deezerTrackId: number;
+  title: string;
+  artist: string;
+  album: string | null;
+  status: DownloadStatus;
+  /** 0–100 mientras se descarga. */
+  progress: number | null;
+  error: string | null;
+  youtubeId: string | null;
+  /** La canción de la biblioteca, al terminar. */
+  trackId: string | null;
+  /** Ruta dentro de la música, solo si el archivo lo creó OmniPlayer (se puede borrar). */
+  path: string | null;
+  userName: string | null;
+  createdAt: number;
+  finishedAt: number | null;
 }
 export type WishStatus = 'pending' | 'downloaded' | 'failed';
 export interface WishlistItem {

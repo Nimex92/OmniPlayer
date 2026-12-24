@@ -14,6 +14,9 @@ import { recsRoutes } from './recs/routes.ts';
 import { discoverRoutes } from './recs/discover.ts';
 import { makeDeezer, type Deezer } from './recs/deezer.ts';
 import { homePublicIpResolver } from './stream/quality.ts';
+import { makeYtdlp, type Ytdlp } from './downloads/ytdlp.ts';
+import { makeDownloader } from './downloads/queue.ts';
+import { downloadRoutes } from './downloads/routes.ts';
 
 export interface AppDeps {
   db: DatabaseSync;
@@ -25,6 +28,8 @@ export interface AppDeps {
   homePublicIp?: () => Promise<string | null>;
   /** Cliente de Deezer (por defecto, el de DEEZER_API; null si está apagado). */
   deezer?: Deezer | null;
+  /** yt-dlp (por defecto, el de YTDLP_BIN; null si está apagado). */
+  ytdlp?: Ytdlp | null;
 }
 
 export function createApp(deps: AppDeps): Hono<AppEnv> {
@@ -32,6 +37,8 @@ export function createApp(deps: AppDeps): Hono<AppEnv> {
   const auth = makeAuth(deps.db, now);
   const deezer =
     deps.deezer !== undefined ? deps.deezer : deps.config.deezerApi ? makeDeezer(deps.db, { base: deps.config.deezerApi, dir: deps.config.deezerDir, now }) : null;
+  const ytdlp = deps.ytdlp !== undefined ? deps.ytdlp : deps.config.ytdlpBin ? makeYtdlp({ bin: deps.config.ytdlpBin }) : null;
+  const downloader = makeDownloader({ db: deps.db, config: deps.config, deezer, ytdlp, now });
   const api = new Hono<AppEnv>();
   api.get('/health', (c) => c.json({ ok: true }));
   api.route('/', auth.routes);
@@ -41,6 +48,7 @@ export function createApp(deps: AppDeps): Hono<AppEnv> {
   api.route('/', meRoutes(deps.db, auth, now));
   api.route('/', recsRoutes(deps.db, auth, now, deezer ?? undefined));
   api.route('/', discoverRoutes(deps.db, auth, now, deezer));
+  api.route('/', downloadRoutes(auth, downloader));
   api.route('/', uploadRoutes(deps.db, deps.config, auth, now));
   api.route('/', adminRoutes(deps.db, deps.config, auth, now, deps.scan ?? (() => scanLibrary(deps.db, deps.config))));
 

@@ -5,6 +5,7 @@ const TABS = [
   { to: '/admin/usuarios', label: 'Usuarios' },
   { to: '/admin/biblioteca', label: 'Biblioteca' },
   { to: '/admin/subir', label: 'Subir música' },
+  { to: '/admin/descargas', label: 'Descargas' },
 ];
 
 export function AdminLayout() {

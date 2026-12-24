@@ -171,6 +171,12 @@ export function libraryRoutes(db: DatabaseSync, config: Config, auth: Auth): Hon
     return c.json({ items: rows.map(toTrack), total: n });
   });
 
+  r.get('/tracks/:id', (c) => {
+    const row = db.prepare(`SELECT ${TRACK_COLS} FROM tracks_view WHERE available = 1 AND id = ?`).get(c.req.param('id')) as unknown as TrackViewRow | undefined;
+    if (!row) throw new HttpError(404, 'No existe esa canción.');
+    return c.json(toTrack(row));
+  });
+
   r.get('/search', (c) => {
     const q = ftsQuery(c.req.query('q') ?? '');
     if (!q) return c.json({ artists: [], albums: [], tracks: [] });

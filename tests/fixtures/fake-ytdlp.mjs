@@ -5,6 +5,8 @@
 //   Los ID «roto-…» fallan como cuando YouTube cambia algo, hasta que se ejecuta «-U».
 // - «-U»: «actualiza» (marca el estado como arreglado).
 // FAKE_YTDLP_LOG: si existe, apunta cada llamada; FAKE_YTDLP_STATE: archivo de estado.
+// FAKE_YTDLP_BROKEN=1: toda descarga falla hasta «-U»; =siempre: falla aunque se actualice.
+// «Self Esteem» no está en YouTube (para probar «no encontrada»).
 import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 
@@ -19,7 +21,7 @@ if (args.includes('-U')) {
   process.exit(0);
 }
 
-const DURATIONS = { 'bring me to life': 236, 'going under': 214, 'last resort': 199, 'self esteem': 257, 'the kids aren’t alright': 180, 'roto': 200 };
+const DURATIONS = { 'bring me to life': 236, 'going under': 214, 'last resort': 199, 'the kids aren’t alright': 180, 'roto': 200 };
 const slug = (s) => s.toLowerCase().normalize('NFD').replace(/\p{M}/gu, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 const target = args[args.length - 1];
 
@@ -44,7 +46,8 @@ if (!m) {
   process.exit(2);
 }
 const id = m[1];
-if (id.startsWith('roto-') && !fixed()) {
+const broken = process.env.FAKE_YTDLP_BROKEN;
+if (broken === 'siempre' || ((id.startsWith('roto-') || broken === '1') && !fixed())) {
   console.error(`ERROR: [youtube] ${id}: Sign in to confirm you’re not a bot`);
   process.exit(1);
 }

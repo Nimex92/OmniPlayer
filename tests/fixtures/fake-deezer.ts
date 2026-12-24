@@ -60,7 +60,10 @@ export function fakeDeezer(base = 'http://deezer.test'): FakeDeezer {
       duration: t.duration,
       preview: `${base}/preview/${id}.mp3?hdnea=exp=1`,
       artist: { id: t.artist, name: ARTISTS[t.artist]!.name },
-      album: { title: t.album, cover_medium: `${base}/img/album-${id}.jpg`, cover_xl: `${base}/img/album-${id}.jpg` },
+      track_position: id % 100,
+      disk_number: 1,
+      release_date: '2003-03-04',
+      album: { id: id - (id % 100), title: t.album, cover_medium: `${base}/img/album-${id}.jpg`, cover_xl: `${base}/img/album-${id}.jpg` },
     };
   };
   const route = (path: string, q: URLSearchParams): unknown => {
@@ -68,6 +71,15 @@ export function fakeDeezer(base = 'http://deezer.test'): FakeDeezer {
     if (path === '/search/artist') {
       const want = (q.get('q') ?? '').toLowerCase();
       return { data: Object.keys(ARTISTS).map(Number).filter((id) => ARTISTS[id]!.name.toLowerCase().includes(want)).map(artistJson) };
+    }
+    if (path === '/search/track') {
+      const want = (q.get('q') ?? '').toLowerCase();
+      return {
+        data: Object.keys(TRACKS)
+          .map(Number)
+          .filter((id) => `${TRACKS[id]!.title} ${ARTISTS[TRACKS[id]!.artist]!.name}`.toLowerCase().includes(want))
+          .map(trackJson),
+      };
     }
     if ((m = /^\/artist\/(\d+)\/related$/.exec(path))) return { data: (ARTISTS[+m[1]!]?.related ?? []).map(artistJson) };
     if ((m = /^\/artist\/(\d+)\/top$/.exec(path)))

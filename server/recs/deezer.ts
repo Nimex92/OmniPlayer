@@ -25,7 +25,11 @@ export interface DzTrack {
   duration: number;
   preview: string;
   artist: { id: number; name: string };
-  album: { title: string; cover_medium?: string; cover_xl?: string };
+  album: { id?: number; title: string; cover_medium?: string; cover_xl?: string };
+  /** Solo en /track/:id. */
+  track_position?: number;
+  disk_number?: number;
+  release_date?: string;
 }
 
 export interface Deezer extends SimilarArtists {
@@ -35,6 +39,8 @@ export interface Deezer extends SimilarArtists {
   top(id: number): Promise<DzTrack[]>;
   /** Siempre fresca: el enlace del fragmento caduca. */
   track(id: number, fresh?: boolean): Promise<DzTrack>;
+  /** Buscar canciones (sin caché: cada búsqueda es distinta). */
+  searchTracks(q: string): Promise<DzTrack[]>;
   /**
    * Descarga (o reutiliza) un archivo de Deezer y devuelve su ruta en disco. `url` puede ser una función: así solo se
    * pide (por ejemplo, el enlace fresco de un fragmento) si el archivo no está ya guardado; entonces `key` es obligatoria.
@@ -137,6 +143,7 @@ export function makeDeezer(db: DatabaseSync, opts: DeezerOptions): Deezer {
     related: async (id) => (await get<{ data: DzArtist[] }>(relatedPath(id))).data,
     top: async (id) => (await get<{ data: DzTrack[] }>(`/artist/${id}/top?limit=10`)).data,
     track: (id, fresh = false) => get<DzTrack>(`/track/${id}`, fresh),
+    searchTracks: async (q) => ((await request(`${base}/search/track?q=${encodeURIComponent(q)}&limit=20`)) as { data: DzTrack[] }).data,
 
     relatedKeys(key) {
       const row = db.prepare('SELECT deezer_id FROM deezer_artists WHERE name_key = ?').get(key) as { deezer_id: number | null } | undefined;

@@ -153,6 +153,25 @@ const MIGRATIONS = [
      status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'downloaded', 'failed')),
      PRIMARY KEY (user_id, deezer_track_id)
    );`,
+  // Fase 4: descargar de YouTube al darle al play. Sustituye a la lista de deseos.
+  // path: solo si el archivo lo creó OmniPlayer (lo único que se puede borrar desde la web).
+  `DROP TABLE wishlist;
+   CREATE TABLE downloads (
+     id TEXT PRIMARY KEY,
+     deezer_track_id INTEGER NOT NULL,
+     title TEXT NOT NULL,
+     artist TEXT NOT NULL,
+     album TEXT,
+     user_id TEXT REFERENCES users(id) ON DELETE SET NULL,
+     status TEXT NOT NULL CHECK (status IN ('queued', 'searching', 'downloading', 'tagging', 'done', 'failed')),
+     error TEXT,
+     youtube_id TEXT,
+     track_id TEXT,
+     path TEXT,
+     created_at INTEGER NOT NULL,
+     finished_at INTEGER
+   );
+   CREATE INDEX downloads_deezer ON downloads (deezer_track_id);`,
 ];
 
 export function openDatabase(path: string): DatabaseSync {

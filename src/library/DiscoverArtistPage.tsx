@@ -1,5 +1,6 @@
 import { useParams } from 'react-router-dom';
 import { useStopPreviewOnLeave } from '../player/preview.ts';
+import { useSession } from '../auth/useSession.ts';
 import { Loading, Problem } from '../ui/States.tsx';
 import { Wash } from './Hero.tsx';
 import { ExternalTrackList } from './ExternalTracks.tsx';
@@ -8,10 +9,11 @@ import { externalPicture, useExternalArtist } from './recs.ts';
 const COLOR = 'hsl(250 40% 32%)';
 const fans = new Intl.NumberFormat('es-ES');
 
-/** Artista que no está en tu biblioteca: sus canciones más conocidas, con fragmento y «La quiero». */
+/** Artista que no está en tu biblioteca: sus canciones más conocidas. El ▶ la descarga (admin) o pone el fragmento. */
 export function DiscoverArtistPage() {
   const id = Number(useParams().id);
   const q = useExternalArtist(id);
+  const admin = useSession().user?.role === 'admin';
   useStopPreviewOnLeave();
   if (q.isPending) return <Loading />;
   if (q.isError) return <Problem error={q.error} />;
@@ -28,8 +30,10 @@ export function DiscoverArtistPage() {
           </div>
         </header>
       </Wash>
-      <p className="mb-4 max-w-2xl text-sm text-haze">Escucha 30 segundos de cada canción. Con «La quiero» la apuntas en tu lista de deseos.</p>
-      {tracks.length ? <ExternalTrackList artist={artist.name} tracks={tracks} /> : <p className="text-haze">Deezer no tiene canciones de este artista.</p>}
+      <p className="mb-4 max-w-2xl text-sm text-haze">
+        {admin ? 'Dale al play y la canción se descarga a tu biblioteca y empieza a sonar.' : 'Escucha 30 segundos de cada canción.'}
+      </p>
+      {tracks.length ? <ExternalTrackList label={`Canciones de ${artist.name}`} tracks={tracks} /> : <p className="text-haze">Deezer no tiene canciones de este artista.</p>}
       <p className="mt-8 text-xs text-haze/70">Datos y fragmentos de Deezer.</p>
     </article>
   );

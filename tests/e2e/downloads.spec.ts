@@ -1,0 +1,82 @@
+import { expect, test, type Page } from '@playwright/test';
+import { ADMIN } from './env.ts';
+import { db, login, openAlbum } from './helpers.ts';
+
+const player = (page: Page) => page.getByRole('region', { name: 'Reproductor' });
+const songs = (page: Page) => page.getByRole('main').getByRole('list', { name: 'Canciones' });
+const FAMILY = 'oyente@test'; // distinto del «familia@test» que crea admin.spec con otra contraseña
+
+test.beforeAll(() => {
+  const d = db();
+  d.prepare(
+    "INSERT OR IGNORE INTO users (id, email, name, role, password_hash, created_at) SELECT 'oyente1', ?, 'Oyente', 'user', password_hash, 0 FROM users WHERE email = ?",
+  ).run(FAMILY, ADMIN.email);
+  d.close();
+});
+
+test('familia: en un artista de fuera, el play es el fragmento de 30 s y pausa lo que suena', async ({ page }) => {
+  await login(page, FAMILY, ADMIN.password);
+  await openAlbum(page, 'Hybrid Theory');
+  await songs(page).getByRole('button', { name: /^Papercut/ }).click();
+  await expect(player(page).getByRole('button', { name: 'Pausar' })).toBeVisible();
+
+  await page.getByRole('link', { name: 'OmniPlayer' }).click();
+  const shelf = page.getByRole('list', { name: 'Descubre fuera de tu biblioteca' });
+  await expect(shelf).toContainText('Evanescence');
+  await expect(shelf.getByRole('link', { name: /^Sum 41/ })).toHaveCount(0); // ya está en la biblioteca
+  await shelf.getByRole('link', { name: /Evanescence/ }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Evanescence' })).toBeVisible();
+
+  const tracks = page.getByRole('main').getByRole('list', { name: 'Canciones de Evanescence' });
+  await tracks.getByRole('button', { name: 'Escuchar fragmento de Bring Me to Life' }).click();
+  await expect(tracks.getByRole('button', { name: 'Pausar fragmento de Bring Me to Life' })).toBeVisible();
+  await expect(player(page).getByRole('button', { name: 'Reproducir' })).toBeVisible(); // el principal, en pausa
+  await expect(tracks.getByRole('button', { name: /^Reproducir/ })).toHaveCount(0); // no descarga
+  await page.goto('/admin/descargas');
+  await expect(page).not.toHaveURL(/descargas/); // ni ve la administración
+});
+
+test('admin: en el buscador, el play de una de fuera la descarga, suena y queda en la biblioteca; luego se borra', async ({ page }) => {
+  await login(page);
+  await page.goto('/buscar?q=going%20under');
+  const outside = page.getByRole('main').getByRole('list', { name: 'Canciones fuera de tu biblioteca' });
+  await expect(outside).toContainText('Evanescence • Fallen');
+  await outside.getByRole('button', { name: 'Reproducir Going Under' }).click();
+  await expect(page.getByRole('status', { name: 'Descarga en curso' })).toContainText('Going Under');
+  await expect(player(page)).toContainText('Going Under', { timeout: 15_000 });
+  await expect(player(page).getByRole('button', { name: 'Pausar' })).toBeVisible();
+  await expect(page.getByRole('status', { name: 'Descarga en curso' })).toHaveCount(0);
+
+  // Ya es de la biblioteca: sale arriba y no «fuera».
+  await page.reload();
+  await expect(songs(page)).toContainText('Going Under');
+  await expect(outside).toHaveCount(0);
+
+  await page.goto('/admin/descargas');
+  const list = page.getByRole('list', { name: 'Descargas' });
+  await expect(list).toContainText('Evanescence/Fallen/02 - Going Under.m4a');
+  await list.getByRole('button', { name: 'Borrar Going Under de la biblioteca' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Borrar' }).click();
+  await expect(page.getByRole('status').filter({ hasText: '«Going Under» borrada de la biblioteca' })).toBeVisible();
+  await expect(page.getByText('Todavía no se ha descargado nada')).toBeVisible();
+});
+
+test('admin: en un artista de fuera, el play descarga; se borra desde el «⋯» de la canción', async ({ page }) => {
+  await login(page);
+  await page.goto('/descubre/94');
+  const tracks = page.getByRole('main').getByRole('list', { name: 'Canciones de Evanescence' });
+  await tracks.getByRole('button', { name: 'Reproducir Bring Me to Life' }).click();
+  await expect(player(page)).toContainText('Bring Me to Life', { timeout: 15_000 });
+  await expect(tracks.getByRole('listitem').filter({ hasText: 'Bring Me to Life' })).toContainText('En tu biblioteca');
+
+  await openAlbum(page, 'Fallen');
+  await songs(page).getByRole('button', { name: 'Más opciones de Bring Me to Life' }).click();
+  await page.getByRole('menuitem', { name: 'Borrar de la biblioteca' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Borrar' }).click();
+  await expect(page.getByRole('status').filter({ hasText: '«Bring Me to Life» borrada de la biblioteca' })).toBeVisible();
+  // Tus archivos de siempre no tienen esa opción.
+  await openAlbum(page, 'Hybrid Theory');
+  await songs(page).getByRole('button', { name: 'Más opciones de Papercut' }).click();
+  await expect(page.getByRole('menuitem', { name: 'Ir al álbum' })).toBeVisible();
+  await expect(page.getByRole('menuitem', { name: 'Borrar de la biblioteca' })).toHaveCount(0);
+});

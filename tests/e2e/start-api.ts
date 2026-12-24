@@ -3,6 +3,7 @@
  */
 import { rmSync } from 'node:fs';
 import { createServer } from 'node:http';
+import { fileURLToPath } from 'node:url';
 import { fakeDeezer } from '../fixtures/fake-deezer.ts';
 import { makeAudio } from '../fixtures/make-audio.ts';
 import { ADMIN, API_PORT, DEEZER_PORT, E2E_DATA, E2E_MUSIC, E2E_ROOT, WEB_PORT } from './env.ts';
@@ -30,6 +31,8 @@ createServer(async (req, res) => {
 
 Object.assign(process.env, {
   DEEZER_API: deezerBase,
+  // yt-dlp falso: las descargas tampoco salen a internet.
+  YTDLP_BIN: fileURLToPath(new URL('../fixtures/fake-ytdlp.mjs', import.meta.url)),
   PORT: String(API_PORT),
   DATA_DIR: E2E_DATA,
   MUSIC_DIR: E2E_MUSIC,

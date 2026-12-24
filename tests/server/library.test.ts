@@ -79,6 +79,14 @@ describe('biblioteca', () => {
     expect(r.items.map((x) => x.title)).not.toContain('Borrada');
   });
 
+  it('una pista por su id (para poner a sonar lo recién descargado); las no disponibles, 404', async () => {
+    const { items } = await get<Page<Track>>('/api/v1/tracks?limit=100');
+    const one = items[0]!;
+    expect(await get<Track>(`/api/v1/tracks/${one.id}`)).toEqual(one);
+    const gone = t.db.prepare("SELECT id FROM tracks WHERE available = 0").get() as { id: string };
+    expect((await t.request(`/api/v1/tracks/${gone.id}`, { token })).status).toBe(404);
+  });
+
   it('búsqueda por prefijo y sin acentos', async () => {
     const r = await get<SearchResult>('/api/v1/search?q=guet');
     expect(r.artists.map((a) => a.name)).toEqual(['David Guetta']);

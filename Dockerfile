@@ -12,7 +12,11 @@ RUN pnpm build
 # ── API (Node ejecuta el TypeScript directamente) + ffmpeg ───────────────────
 FROM node:24-alpine AS api
 WORKDIR /app
-RUN apk add --no-cache ffmpeg && npm install -g pnpm@12.14.0
+# python3 para yt-dlp (descargas de YouTube, fase 4). La versión de la imagen solo es el punto de partida: al arrancar
+# se copia a /data/bin y se actualiza solo (ver server/downloads/install.ts).
+RUN apk add --no-cache ffmpeg python3 && npm install -g pnpm@12.14.0
+ADD https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp /usr/local/bin/yt-dlp
+RUN chmod 755 /usr/local/bin/yt-dlp
 COPY package.json pnpm-lock.yaml ./
 RUN pnpm install --prod --frozen-lockfile --ignore-scripts && npm uninstall -g pnpm
 COPY server ./server

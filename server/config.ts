@@ -23,6 +23,10 @@ export interface Config {
   deezerApi: string | null;
   /** Fotos y fragmentos de Deezer. */
   deezerDir: string;
+  /** yt-dlp para descargar de YouTube (YTDLP_BIN; «off» apaga las descargas). Por defecto, el que se actualiza en DATA_DIR/bin. */
+  ytdlpBin: string | null;
+  /** Descargas a medias. */
+  downloadsDir: string;
 }
 
 /** Lee la configuración del entorno y crea el árbol de carpetas de DATA_DIR si falta. */
@@ -45,6 +49,8 @@ export function loadConfig(env: NodeJS.ProcessEnv): Config {
     publicUrl: (env.PUBLIC_URL ?? 'http://localhost:5173').replace(/\/+$/, ''),
     deezerApi: env.DEEZER_API === 'off' ? null : (env.DEEZER_API ?? 'https://api.deezer.com').replace(/\/+$/, ''),
     deezerDir: sub('cache/deezer'),
+    ytdlpBin: env.YTDLP_BIN === 'off' ? null : (env.YTDLP_BIN ?? join(dataDir, 'bin', 'yt-dlp')),
+    downloadsDir: sub('tmp/downloads'),
     homeNetworks: (env.HOME_NETWORKS ?? '192.168.1.0/24').split(',').map((s) => s.trim()).filter(Boolean),
   };
   if (env.ADMIN_EMAIL?.trim()) config.adminEmail = env.ADMIN_EMAIL.trim().toLowerCase();

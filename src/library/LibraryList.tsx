@@ -4,8 +4,7 @@ import { Plus } from 'lucide-react';
 import { useAlbumList, useArtists } from './queries.ts';
 import { useLikedIds, usePlaylistActions, usePlaylists } from './mine.ts';
 import { Cover } from './Cover.tsx';
-import { LikedCover, PlaylistCover, WishCover } from './PlaylistCover.tsx';
-import { useWishlist } from './recs.ts';
+import { LikedCover, PlaylistCover } from './PlaylistCover.tsx';
 import { Chip } from '../ui/Field.tsx';
 import { toast } from '../ui/Toast.tsx';
 import { plural } from '../ui/format.ts';
@@ -48,13 +47,11 @@ export function LibraryList({ compact = false }: { compact?: boolean }) {
   const albums = useAlbumList();
   const lists = usePlaylists();
   const likes = useLikedIds();
-  const wishes = useWishlist();
   const show = (f: Filter) => filter === 'all' || filter === f;
 
   const mine = show('playlists')
     ? [
           { key: 'liked', to: '/me-gusta', name: 'Tus me gusta', sub: `Lista • ${plural(likes.data?.size ?? 0, 'canción', 'canciones')}`, cover: <LikedCover className="size-12 shrink-0 rounded" /> },
-          { key: 'wishes', to: '/deseos', name: 'Lista de deseos', sub: `Lista • ${plural(wishes.data?.length ?? 0, 'canción', 'canciones')}`, cover: <WishCover className="size-12 shrink-0 rounded" /> },
           ...(lists.data ?? []).map((p) => ({
             key: `pl-${p.id}`,
             to: `/listas/${p.id}`,

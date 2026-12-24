@@ -1,5 +1,10 @@
+import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ArrowDown, ArrowUp, Disc3, Heart, ListPlus, Mic2, MoreHorizontal, Plus, Radio, Trash2 } from 'lucide-react';
+import { useQueryClient } from '@tanstack/react-query';
+import { ArrowDown, ArrowUp, Disc3, Heart, ListPlus, Mic2, MoreHorizontal, Plus, Radio, Trash2, X } from 'lucide-react';
+import { useSession } from '../auth/useSession.ts';
+import { ConfirmDialog } from '../ui/Dialog.tsx';
+import { removeDownload, useAdminDownloads } from './downloads.ts';
 import { startRadio } from './recs.ts';
 import type { PlaylistDetail, Track } from '../api/types.ts';
 import { Menu, type MenuItem } from '../ui/Menu.tsx';
@@ -32,13 +37,20 @@ export interface InPlaylist {
   index: number;
 }
 
-/** El «⋯» de una canción: me gusta, añadir a lista, ir al álbum o al artista y, en una lista, ordenar y quitar. */
+/**
+ * El «⋯» de una canción: me gusta, añadir a lista, radio, ir al álbum o al artista; en una lista, ordenar y quitar;
+ * y, para un administrador, borrar de la biblioteca lo que descargó OmniPlayer (nunca tus archivos de siempre).
+ */
 export function TrackMenu({ track, inPlaylist, className = '' }: { track: Track; inPlaylist?: InPlaylist; className?: string }) {
   const navigate = useNavigate();
   const liked = useLikedIds().data?.has(track.id) ?? false;
   const toggle = useToggleLike();
   const actions = usePlaylistActions();
   const add = useAddToPlaylistItems(() => [track]);
+  const qc = useQueryClient();
+  const admin = useSession().user?.role === 'admin';
+  const downloaded = useAdminDownloads(admin).data?.find((d) => d.trackId === track.id && d.status === 'done' && d.path);
+  const [confirming, setConfirming] = useState(false);
   const items = (): MenuItem[] => {
     const list: MenuItem[] = [
       liked
@@ -57,11 +69,23 @@ export function TrackMenu({ track, inPlaylist, className = '' }: { track: Track;
       );
     }
     list.push({ label: 'Ir al álbum', icon: Disc3, onSelect: () => navigate(`/albumes/${track.albumId}`) }, { label: 'Ir al artista', icon: Mic2, onSelect: () => navigate(`/artistas/${track.artistId}`) });
+    if (downloaded) list.push({ label: 'Borrar de la biblioteca', icon: X, danger: true, onSelect: () => setConfirming(true) });
     return list;
   };
   return (
-    <Menu label={`Más opciones de ${track.title}`} items={items} className={`grid size-8 place-items-center rounded-full text-haze transition hover:text-fog ${className}`}>
-      <MoreHorizontal className="size-5" aria-hidden />
-    </Menu>
+    <>
+      <Menu label={`Más opciones de ${track.title}`} items={items} className={`grid size-8 place-items-center rounded-full text-haze transition hover:text-fog ${className}`}>
+        <MoreHorizontal className="size-5" aria-hidden />
+      </Menu>
+      {confirming && downloaded && (
+        <ConfirmDialog
+          title="Borrar de la biblioteca"
+          message={<>Se borrará el archivo de «{track.title}» que descargó OmniPlayer. Desaparece de la biblioteca de todos y de sus listas.</>}
+          confirm="Borrar"
+          onConfirm={() => removeDownload(downloaded, qc)}
+          onClose={() => setConfirming(false)}
+        />
+      )}
+    </>
   );
 }

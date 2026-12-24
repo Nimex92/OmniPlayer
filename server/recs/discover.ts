@@ -3,7 +3,8 @@ import type { DatabaseSync } from 'node:sqlite';
 import type { AppEnv, Auth } from '../auth.ts';
 import { HttpError } from '../http.ts';
 import { sendFileRange } from '../stream/range.ts';
-import type { DiscoverArtist, ExternalTrack, WishlistItem, WishStatus } from '../../src/api/types.ts';
+import type { DiscoverArtist, ExternalTrack } from '../../src/api/types.ts';
+import { ownedIndex } from '../downloads/owned.ts';
 import { libraryIndex, listening } from './data.ts';
 import { DeezerError, DeezerNotFound, type Deezer, type DzTrack } from './deezer.ts';
 import { nameKey } from './weights.ts';
@@ -27,32 +28,28 @@ async function viaDeezer<T>(job: () => Promise<T>): Promise<T> {
   }
 }
 
-const toExternal = (t: DzTrack, wished: Set<number>): ExternalTrack => ({
+const toExternal = (t: DzTrack, owned: ReturnType<typeof ownedIndex>): ExternalTrack => ({
   deezerId: t.id,
   title: t.title,
   artist: t.artist.name,
   album: t.album.title,
   durationMs: t.duration * 1000,
-  inWishlist: wished.has(t.id),
+  trackId: owned(t.id, t.artist.name, t.title),
 });
 
 /**
- * Música de fuera de la biblioteca (Deezer) y lista de deseos. Fotos y fragmentos pasan por aquí: el navegador nunca
- * habla con Deezer. Con Deezer apagado (DEEZER_API=off): «Descubre» vacío y lo demás 503; la lista de deseos se lee igual.
+ * Música de fuera de la biblioteca (Deezer). Fotos y fragmentos pasan por aquí: el navegador nunca habla con Deezer.
+ * Con Deezer apagado (DEEZER_API=off): «Descubre» y la búsqueda vacíos, y lo demás 503.
  */
 export function discoverRoutes(db: DatabaseSync, auth: Auth, now: () => number, deezer: Deezer | null): Hono<AppEnv> {
   const r = new Hono<AppEnv>();
   r.use('/me/discover', auth.requireUser);
-  r.use('/me/wishlist', auth.requireUser);
-  r.use('/me/wishlist/*', auth.requireUser);
   r.use('/discover/*', auth.requireUser);
 
   const need = (): Deezer => {
     if (!deezer) throw new HttpError(503, 'Las recomendaciones de fuera están desactivadas.');
     return deezer;
   };
-  const wishedBy = (userId: string) =>
-    new Set((db.prepare('SELECT deezer_track_id FROM wishlist WHERE user_id = ?').all(userId) as { deezer_track_id: number }[]).map((x) => x.deezer_track_id));
   const image = (path: string) =>
     sendFileRange(path, undefined, { 'content-type': 'image/jpeg', 'cache-control': 'private, max-age=604800' });
 
@@ -104,8 +101,18 @@ export function discoverRoutes(db: DatabaseSync, auth: Auth, now: () => number, 
     const id = deezerId(c.req.param('id'));
     const dz = need();
     const [artist, top] = await viaDeezer(() => Promise.all([dz.artist(id), dz.top(id)]));
-    const wished = wishedBy(c.get('user').id);
-    return c.json({ artist: { deezerId: artist.id, name: artist.name, fans: artist.nb_fan ?? 0 }, tracks: top.map((t) => toExternal(t, wished)) });
+    const owned = ownedIndex(db);
+    return c.json({ artist: { deezerId: artist.id, name: artist.name, fans: artist.nb_fan ?? 0 }, tracks: top.map((t) => toExternal(t, owned)) });
+  });
+
+  /** Canciones de Deezer que no tienes, para el buscador. Lo que escribes va a Deezer (solo eso). */
+  r.get('/discover/search', async (c) => {
+    const q = (c.req.query('q') ?? '').trim();
+    if (q.length < 2 || q.length > 100) throw new HttpError(400, 'Escribe entre 2 y 100 letras.');
+    if (!deezer) return c.json({ tracks: [] });
+    const found = await viaDeezer(() => deezer.searchTracks(q));
+    const owned = ownedIndex(db);
+    return c.json({ tracks: found.map((t) => toExternal(t, owned)).filter((t) => !t.trackId) });
   });
 
   r.get('/discover/artists/:id/picture', async (c) => {
@@ -160,48 +167,6 @@ export function discoverRoutes(db: DatabaseSync, auth: Auth, now: () => number, 
       ),
     );
     return sendFileRange(path, c.req.header('range'), { 'content-type': 'audio/mpeg', 'cache-control': 'private, max-age=86400' });
-  });
-
-  r.get('/me/wishlist', (c) => {
-    const rows = db
-      .prepare(
-        `SELECT deezer_track_id, title, artist, album, duration_ms, added_at, status FROM wishlist
-         WHERE user_id = ? ORDER BY added_at DESC, rowid DESC`,
-      )
-      .all(c.get('user').id) as { deezer_track_id: number; title: string; artist: string; album: string | null; duration_ms: number | null; added_at: number; status: WishStatus }[];
-    const items: WishlistItem[] = rows.map((x) => ({
-      deezerTrackId: x.deezer_track_id,
-      title: x.title,
-      artist: x.artist,
-      album: x.album,
-      durationMs: x.duration_ms,
-      addedAt: x.added_at,
-      status: x.status,
-    }));
-    return c.json({ items });
-  });
-
-  r.put('/me/wishlist/:id', async (c) => {
-    const id = deezerId(c.req.param('id'));
-    const user = c.get('user').id;
-    if (db.prepare('SELECT 1 FROM wishlist WHERE user_id = ? AND deezer_track_id = ?').get(user, id)) return c.body(null, 204);
-    const dz = need();
-    const t = await viaDeezer(() => dz.track(id));
-    db.prepare('INSERT OR IGNORE INTO wishlist (user_id, deezer_track_id, title, artist, album, duration_ms, added_at) VALUES (?, ?, ?, ?, ?, ?, ?)').run(
-      user,
-      id,
-      t.title,
-      t.artist.name,
-      t.album.title ?? null,
-      t.duration ? t.duration * 1000 : null,
-      now(),
-    );
-    return c.body(null, 204);
-  });
-
-  r.delete('/me/wishlist/:id', (c) => {
-    db.prepare('DELETE FROM wishlist WHERE user_id = ? AND deezer_track_id = ?').run(c.get('user').id, deezerId(c.req.param('id')));
-    return c.body(null, 204);
   });
 
   return r;

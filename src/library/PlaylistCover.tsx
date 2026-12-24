@@ -1,4 +1,4 @@
-import { Heart, ListMusic, Sparkles, TrendingUp, type LucideIcon } from 'lucide-react';
+import { Heart, ListMusic, TrendingUp, type LucideIcon } from 'lucide-react';
 import { coverUrl } from '../api/client.ts';
 import type { Track } from '../api/types.ts';
 
@@ -39,9 +39,6 @@ function IconCover({ icon: Icon, gradient, className = '' }: { icon: LucideIcon;
   );
 }
 
-export const WishCover = ({ className = '' }: { className?: string }) => (
-  <IconCover icon={Sparkles} className={className} gradient="linear-gradient(135deg, hsl(190 70% 38%), hsl(266 60% 42%))" />
-);
 export const TopCover = ({ className = '' }: { className?: string }) => (
   <IconCover icon={TrendingUp} className={className} gradient="linear-gradient(135deg, hsl(320 65% 45%), hsl(266 60% 38%))" />
 );

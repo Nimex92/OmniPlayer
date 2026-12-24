@@ -5,6 +5,7 @@ import { useSession } from '../auth/useSession.ts';
 import { Logo } from './Brand.tsx';
 import { TopBar } from './TopBar.tsx';
 import { PlayerDock } from '../player/PlayerDock.tsx';
+import { DownloadNotice } from '../library/DownloadNotice.tsx';
 import { CreatePlaylistButton, LibraryList } from '../library/LibraryList.tsx';
 import { Toaster } from './Toast.tsx';
 import { useResume } from '../player/resume.ts';
@@ -65,6 +66,7 @@ export function Layout() {
       </div>
 
       <PlayerDock />
+      <DownloadNotice />
       <Toaster />
 
       {/* Móvil: navegación inferior, fundida con el fondo */}

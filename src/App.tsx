@@ -17,12 +17,12 @@ import { PlaylistPage } from './library/PlaylistPage.tsx';
 import { MixPage } from './library/MixPage.tsx';
 import { TopPage } from './library/TopPage.tsx';
 import { DiscoverArtistPage } from './library/DiscoverArtistPage.tsx';
-import { WishlistPage } from './library/WishlistPage.tsx';
 import { LibraryPage as MyLibraryPage } from './library/LibraryList.tsx';
 import { AdminLayout } from './admin/AdminLayout.tsx';
 import { UsersPage } from './admin/UsersPage.tsx';
 import { LibraryPage } from './admin/LibraryPage.tsx';
 import { UploadPage } from './admin/UploadPage.tsx';
+import { DownloadsPage } from './admin/DownloadsPage.tsx';
 
 /** Si la API responde 401 (sesión caducada o cuenta desactivada), a «Entrar» sin tocar la cola del reproductor. */
 function useUnauthorizedRedirect() {
@@ -69,7 +69,6 @@ export function App() {
         <Route path="mix" element={<MixPage />} />
         <Route path="mas-escuchado" element={<TopPage />} />
         <Route path="descubre/:id" element={<DiscoverArtistPage />} />
-        <Route path="deseos" element={<WishlistPage />} />
         <Route path="artistas" element={<ArtistsPage />} />
         <Route path="artistas/:id" element={<ArtistPage />} />
         <Route path="albumes/:id" element={<AlbumPage />} />
@@ -79,6 +78,7 @@ export function App() {
           <Route path="usuarios" element={<UsersPage />} />
           <Route path="biblioteca" element={<LibraryPage />} />
           <Route path="subir" element={<UploadPage />} />
+          <Route path="descargas" element={<DownloadsPage />} />
         </Route>
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />

@@ -1,0 +1,92 @@
+import { useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
+import { ExternalLink, X } from 'lucide-react';
+import type { DownloadJob } from '../api/types.ts';
+import { ConfirmDialog } from '../ui/Dialog.tsx';
+import { Loading, Problem } from '../ui/States.tsx';
+import { externalCover } from '../library/recs.ts';
+import { describe, removeDownload, useAdminDownloads } from '../library/downloads.ts';
+
+const when = new Intl.DateTimeFormat('es-ES', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+
+function Status({ job }: { job: DownloadJob }) {
+  if (job.status === 'failed') return <span className="text-pink-200">{job.error ?? 'Ha fallado'}</span>;
+  if (job.status !== 'done') return <span className="text-lilac">{describe(job)}</span>;
+  return <span>{job.path ? job.path : 'Ya la tenías: no se descargó nada'}</span>;
+}
+
+/** Lo que han descargado los administradores: qué, quién, cuándo y de qué vídeo. Se puede borrar. */
+export function DownloadsPage() {
+  const q = useAdminDownloads();
+  const qc = useQueryClient();
+  const [confirm, setConfirm] = useState<DownloadJob | null>(null);
+  if (q.isPending) return <Loading />;
+  if (q.isError) return <Problem error={q.error} />;
+  const items = q.data;
+  return (
+    <div className="max-w-4xl">
+      <p className="mb-6 text-sm text-haze">
+        Canciones que OmniPlayer ha bajado de YouTube al darle al play a algo de fuera. Borrar quita el archivo de la carpeta de música; tus archivos de
+        siempre no se pueden borrar desde aquí.
+      </p>
+      {!items.length ? (
+        <p className="text-haze">Todavía no se ha descargado nada. Busca una canción que no tengas y dale al play.</p>
+      ) : (
+        <ul aria-label="Descargas" className="flex flex-col">
+          {items.map((j) => (
+            <li key={j.id} className="flex items-center gap-3 rounded-md px-2 py-2.5 hover:bg-fog/8 md:gap-4">
+              <img src={externalCover(j.deezerTrackId)} alt="" loading="lazy" className="size-11 shrink-0 rounded bg-plum-2 object-cover" />
+              <span className="min-w-0 flex-1">
+                <span className="block truncate font-medium">
+                  {j.title} <span className="text-haze">· {j.artist}</span>
+                </span>
+                <span className="block truncate text-sm text-haze">
+                  <Status job={j} />
+                </span>
+              </span>
+              <span className="hidden shrink-0 text-right text-sm text-haze md:block">
+                {j.userName ?? 'Alguien'}
+                <br />
+                {when.format(j.createdAt)}
+              </span>
+              {j.youtubeId ? (
+                <a
+                  href={`https://www.youtube.com/watch?v=${encodeURIComponent(j.youtubeId)}`}
+                  target="_blank"
+                  rel="noreferrer noopener"
+                  aria-label={`Ver en YouTube el vídeo de ${j.title}`}
+                  className="grid size-8 shrink-0 place-items-center rounded-full text-haze hover:bg-fog/10 hover:text-fog"
+                >
+                  <ExternalLink className="size-4" aria-hidden />
+                </a>
+              ) : (
+                <span className="size-8 shrink-0" />
+              )}
+              {(j.status === 'failed' || (j.status === 'done' && j.path)) ? (
+                <button
+                  type="button"
+                  aria-label={j.status === 'failed' ? `Quitar el intento de ${j.title}` : `Borrar ${j.title} de la biblioteca`}
+                  onClick={() => (j.status === 'failed' ? void removeDownload(j, qc) : setConfirm(j))}
+                  className="grid size-8 shrink-0 place-items-center rounded-full text-haze hover:bg-fog/10 hover:text-fog"
+                >
+                  <X className="size-4" aria-hidden />
+                </button>
+              ) : (
+                <span className="size-8 shrink-0" />
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+      {confirm && (
+        <ConfirmDialog
+          title="Borrar de la biblioteca"
+          message={<>Se borrará el archivo de «{confirm.title}» ({confirm.path}). Desaparece de la biblioteca de todos y de sus listas.</>}
+          confirm="Borrar"
+          onConfirm={() => removeDownload(confirm, qc)}
+          onClose={() => setConfirm(null)}
+        />
+      )}
+    </div>
+  );
+}

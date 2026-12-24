@@ -8,6 +8,25 @@ import { Problem } from '../ui/States.tsx';
 import { SearchBox } from '../ui/SearchBox.tsx';
 import { usePlayer } from '../player/store.ts';
 import type { Album, Artist } from '../api/types.ts';
+import { useSession } from '../auth/useSession.ts';
+import { useStopPreviewOnLeave } from '../player/preview.ts';
+import { ExternalTrackList } from './ExternalTracks.tsx';
+import { useExternalSearch } from './downloads.ts';
+
+/** Canciones de Deezer que no tienes. Si Deezer falla o no hay nada, la sección no sale. */
+function OutsideResults({ q }: { q: string }) {
+  const r = useExternalSearch(q);
+  const admin = useSession().user?.role === 'admin';
+  useStopPreviewOnLeave();
+  if (!r.data?.length) return null;
+  return (
+    <div>
+      <h2 className="text-2xl font-bold">Fuera de tu biblioteca</h2>
+      <p className="mt-1 mb-3 text-sm text-haze">{admin ? 'Dale al play y se descarga a tu biblioteca.' : 'Escucha 30 segundos de cada una.'}</p>
+      <ExternalTrackList label="Canciones fuera de tu biblioteca" tracks={r.data.slice(0, 10)} showArtist />
+    </div>
+  );
+}
 
 /** «Resultado principal»: el artista (o el álbum) que mejor encaja, en grande. */
 function TopResult({ artist, album }: { artist?: Artist; album?: Album }) {
@@ -63,7 +82,7 @@ export function SearchPage() {
           </Shelf>
         </div>
       )}
-      {q && empty && <p className="mt-4 text-haze">No hay nada con «{q}» en la biblioteca.</p>}
+      {q && empty && <p className="mt-4 mb-8 text-haze">No hay nada con «{q}» en la biblioteca.</p>}
       {q && r.data && !empty && (
         <div className="flex flex-col gap-8 md:mt-4">
           <div className="grid gap-6 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
@@ -100,6 +119,11 @@ export function SearchPage() {
               <TrackList tracks={r.data.tracks} showAlbum />
             </div>
           )}
+        </div>
+      )}
+      {q && r.data && (
+        <div className={empty ? '' : 'mt-10'}>
+          <OutsideResults q={q} />
         </div>
       )}
     </section>

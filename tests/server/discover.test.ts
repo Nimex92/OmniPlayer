@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import type { DiscoverArtist, ExternalArtist, ExternalTrack, WishlistItem } from '../../src/api/types.ts';
+import type { DiscoverArtist, ExternalArtist, ExternalTrack } from '../../src/api/types.ts';
 import { scanLibrary } from '../../server/scanner/scan.ts';
 import { makeAudio } from '../fixtures/make-audio.ts';
 import { fakeDeezer, type FakeDeezer } from '../fixtures/fake-deezer.ts';
@@ -77,7 +77,7 @@ describe('artista de fuera', () => {
     const r = await call<{ artist: ExternalArtist; tracks: ExternalTrack[] }>(me.token, '/discover/artists/94');
     expect(r.artist).toEqual({ deezerId: 94, name: 'Evanescence', fans: 5_000_000 });
     expect(r.tracks.map((x) => x.title)).toEqual(['Bring Me to Life', 'Going Under']);
-    expect(r.tracks[0]).toEqual({ deezerId: 9401, title: 'Bring Me to Life', artist: 'Evanescence', album: 'Fallen', durationMs: 236_000, inWishlist: false });
+    expect(r.tracks[0]).toEqual({ deezerId: 9401, title: 'Bring Me to Life', artist: 'Evanescence', album: 'Fallen', durationMs: 236_000, trackId: null });
   });
 
   it('ids raros: 400; que no existen: 404', async () => {
@@ -110,26 +110,6 @@ describe('artista de fuera', () => {
   it('sin sesión, 401', async () => {
     expect((await t.request('/api/v1/discover/artists/94')).status).toBe(401);
     expect((await t.request('/api/v1/me/discover')).status).toBe(401);
-  });
-});
-
-describe('lista de deseos', () => {
-  it('apuntar, ver (lo último primero), marcar en la página del artista y quitar; cada cual la suya', async () => {
-    await call(me.token, '/me/wishlist/9402', { method: 'PUT' }, 204);
-    await call(me.token, '/me/wishlist/9401', { method: 'PUT' }, 204);
-    await call(me.token, '/me/wishlist/9401', { method: 'PUT' }, 204);
-    const { items } = await call<{ items: WishlistItem[] }>(me.token, '/me/wishlist');
-    expect(items.map((x) => x.title)).toEqual(['Bring Me to Life', 'Going Under']);
-    expect(items[0]).toMatchObject({ deezerTrackId: 9401, artist: 'Evanescence', album: 'Fallen', durationMs: 236_000, status: 'pending' });
-    const page = await call<{ tracks: ExternalTrack[] }>(me.token, '/discover/artists/94');
-    expect(page.tracks.map((x) => x.inWishlist)).toEqual([true, true]);
-    expect((await call<{ items: WishlistItem[] }>(fresh.token, '/me/wishlist')).items).toEqual([]);
-    await call(me.token, '/me/wishlist/9402', { method: 'DELETE' }, 204);
-    expect((await call<{ items: WishlistItem[] }>(me.token, '/me/wishlist')).items.map((x) => x.deezerTrackId)).toEqual([9401]);
-  });
-
-  it('una canción que Deezer no tiene da 404', async () => {
-    await call(me.token, '/me/wishlist/9999', { method: 'PUT' }, 404);
   });
 });
 

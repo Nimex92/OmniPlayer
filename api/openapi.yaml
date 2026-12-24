@@ -129,25 +129,32 @@ components:
       properties: { deezerId: { type: integer }, name: { type: string }, fans: { type: integer } }
     ExternalTrack:
       type: object
-      required: [deezerId, title, artist, album, durationMs, inWishlist]
+      required: [deezerId, title, artist, album, durationMs, trackId]
       properties:
         deezerId: { type: integer }
         title: { type: string }
         artist: { type: string }
         album: { type: string }
         durationMs: { type: integer }
-        inWishlist: { type: boolean }
-    WishlistItem:
+        trackId: { type: [string, 'null'], description: La canción de tu biblioteca, si ya la tienes. }
+    DownloadJob:
       type: object
-      required: [deezerTrackId, title, artist, album, durationMs, addedAt, status]
+      required: [id, deezerTrackId, title, artist, album, status, progress, error, youtubeId, trackId, path, userName, createdAt, finishedAt]
       properties:
+        id: { type: string }
         deezerTrackId: { type: integer }
         title: { type: string }
         artist: { type: string }
         album: { type: [string, 'null'] }
-        durationMs: { type: [integer, 'null'] }
-        addedAt: { type: integer }
-        status: { type: string, enum: [pending, downloaded, failed], description: La fase 4 la busca en YouTube y la descarga. }
+        status: { type: string, enum: [queued, searching, downloading, tagging, done, failed] }
+        progress: { type: [number, 'null'], description: 0–100 mientras se descarga. }
+        error: { type: [string, 'null'] }
+        youtubeId: { type: [string, 'null'] }
+        trackId: { type: [string, 'null'], description: La canción de la biblioteca al terminar. }
+        path: { type: [string, 'null'], description: Solo si el archivo lo creó OmniPlayer (se puede borrar). }
+        userName: { type: [string, 'null'] }
+        createdAt: { type: integer }
+        finishedAt: { type: [integer, 'null'] }
   responses:
     Unauthorized:
       description: Sin sesión válida.
@@ -644,18 +651,48 @@ paths:
       responses:
         '200': { description: MP3, content: { audio/mpeg: {} } }
         '206': { description: Tramo pedido }
-  /me/wishlist:
+  /tracks/{id}:
+    parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
     get:
-      summary: Tu lista de deseos, lo último primero
+      summary: Una canción de la biblioteca (para ponerla a sonar, por ejemplo recién descargada)
       responses:
-        '200': { description: OK, content: { application/json: { schema: { type: object, properties: { items: { type: array, items: { $ref: '#/components/schemas/WishlistItem' } } } } } } }
-  /me/wishlist/{id}:
-    parameters: [{ name: id, in: path, required: true, description: Id de canción de Deezer, schema: { type: integer } }]
-    put:
-      summary: Apuntar una canción («La quiero»; repetirlo no hace nada)
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/Track' } } } }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /discover/search:
+    get:
+      summary: Canciones de Deezer que no tienes (para el buscador). Lo escrito se envía a Deezer.
+      parameters: [{ name: q, in: query, required: true, schema: { type: string, minLength: 2, maxLength: 100 } }]
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { type: object, properties: { tracks: { type: array, items: { $ref: '#/components/schemas/ExternalTrack' } } } } } } }
+        '400': { description: Búsqueda demasiado corta o larga. }
+        '502': { description: Deezer no responde. }
+  /downloads:
+    post:
+      summary: Descargar de YouTube una canción de Deezer (solo administradores). Si ya se está bajando o ya está, da ese trabajo.
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [deezerTrackId], properties: { deezerTrackId: { type: integer } } } } } }
+      responses:
+        '202': { description: En cola (o ya hecha), content: { application/json: { schema: { $ref: '#/components/schemas/DownloadJob' } } } }
+        '400': { description: Falta la canción. }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '503': { description: Descargas desactivadas. }
+  /downloads/{id}:
+    parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+    get:
+      summary: Cómo va una descarga
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/DownloadJob' } } } }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /admin/downloads:
+    get:
+      summary: Lo descargado (y los intentos fallidos), lo último primero
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { type: object, properties: { items: { type: array, items: { $ref: '#/components/schemas/DownloadJob' } } } } } } }
+  /admin/downloads/{id}:
+    parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+    delete:
+      summary: Borrar el archivo descargado (solo si lo creó OmniPlayer) o un intento fallido
       responses:
         '204': { description: Hecho }
         '404': { $ref: '#/components/responses/NotFound' }
-    delete:
-      summary: Quitarla
-      responses: { '204': { description: Hecho } }
+        '409': { description: No lo creó OmniPlayer, está a medias o la ruta no es válida. }

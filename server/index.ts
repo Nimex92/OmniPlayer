@@ -7,6 +7,8 @@ import { scanLibrary } from './scanner/scan.ts';
 import { cleanStaleUploads } from './admin/uploads.ts';
 import { makeDeezer } from './recs/deezer.ts';
 import { artistRowsOf } from './library/routes.ts';
+import { installYtdlp } from './downloads/install.ts';
+import { makeYtdlp } from './downloads/ytdlp.ts';
 
 /**
  * Servidor de OmniPlayer. Variables de entorno: ver server/config.ts y README.md.
@@ -40,5 +42,20 @@ scanQuietly();
 void cleanStaleUploads(config);
 setInterval(scanQuietly, 60 * 60_000).unref();
 
-const app = createApp({ db, config, scan, deezer });
+// yt-dlp: YouTube lo rompe a menudo, así que se actualiza al arrancar y una vez al día (las descargas también lo
+// actualizan si fallan). Si YTDLP_BIN apunta a otro sitio, se usa tal cual.
+const ytdlp = config.ytdlpBin ? makeYtdlp({ bin: config.ytdlpBin }) : null;
+if (ytdlp && config.ytdlpBin) {
+  const bin = config.ytdlpBin;
+  const update = () => void ytdlp.update().catch((e: Error) => console.error('No se ha podido actualizar yt-dlp:', e.message));
+  void installYtdlp(bin)
+    .then((ok) => {
+      if (!ok) return console.error(`No hay yt-dlp en ${bin}: las descargas fallarán.`);
+      update();
+      setInterval(update, 24 * 60 * 60_000).unref();
+    })
+    .catch((e) => console.error('No se ha podido preparar yt-dlp:', e));
+}
+
+const app = createApp({ db, config, scan, deezer, ytdlp });
 serve({ fetch: app.fetch, port: config.port }, (info) => console.log(`OmniPlayer API en el puerto ${info.port}`));

@@ -21,7 +21,7 @@ export interface TestAppOptions extends Partial<Omit<AppDeps, 'db' | 'config'>> 
 }
 
 export function makeTestApp(opts: TestAppOptions = {}) {
-  const config: Config = loadConfig({ DATA_DIR: tmpDir(), MUSIC_DIR: opts.musicDir ?? tmpDir(), PUBLIC_URL: 'https://musica.test', DEEZER_API: 'off', ...opts.env });
+  const config: Config = loadConfig({ DATA_DIR: tmpDir(), MUSIC_DIR: opts.musicDir ?? tmpDir(), PUBLIC_URL: 'https://musica.test', DEEZER_API: 'off', YTDLP_BIN: 'off', ...opts.env });
   const db = openDatabase(config.dbPath);
   const { env: _env, musicDir: _m, deezerFetch, ...rest } = opts;
   const deezer = deezerFetch ? makeDeezer(db, { base: 'http://deezer.test', dir: config.deezerDir, fetch: deezerFetch, now: rest.now, delayMs: 0 }) : undefined;
