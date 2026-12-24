@@ -29,6 +29,7 @@ import androidx.navigation.compose.rememberNavController
 import dev.nimex.omniplayer.AppGraph
 import dev.nimex.omniplayer.api.User
 import dev.nimex.omniplayer.ui.components.OmniIcons
+import dev.nimex.omniplayer.ui.login.serverLabel
 import dev.nimex.omniplayer.ui.player.MiniPlayer
 import dev.nimex.omniplayer.ui.player.PlayDecision
 import dev.nimex.omniplayer.ui.player.decidePlay
@@ -93,17 +94,18 @@ fun OmniRoot(graph: AppGraph, player: PlayerConnection, user: User) {
             likeToggle = { id, liked -> graph.appScope.launch { graph.likes.set(id, liked) } },
             appScope = graph.appScope,
             logout = { graph.appScope.launch { graph.session.logout() } },
+            account = Account(user.name, user.email, serverLabel(graph.session.server()?.toString().orEmpty())),
         )
     }
 
-    OmniShell(deps)
+    OmniShell(deps, user.name)
 }
 
 /**
  * Pestañas, minirreproductor y avisos, solo con [deps] (las pruebas lo pintan con dependencias falsas).
  */
 @Composable
-fun OmniShell(deps: UiDeps) {
+fun OmniShell(deps: UiDeps, userName: String? = null) {
     val scope = rememberCoroutineScope()
     val nav = rememberNavController()
     val snackbar = remember { SnackbarHostState() }
@@ -153,7 +155,7 @@ fun OmniShell(deps: UiDeps) {
                 }
             },
         ) { padding ->
-            OmniNavHost(nav, padding, greeting(), openDownloaded)
+            OmniNavHost(nav, padding, greeting(LocalTime.now().hour, userName), openDownloaded)
         }
     }
 }
@@ -179,16 +181,6 @@ private fun androidx.compose.foundation.layout.RowScope.TabItem(
             unselectedTextColor = OmniColors.Haze,
         ),
     )
-}
-
-private fun greeting(): String {
-    val h = LocalTime.now().hour
-    return when {
-        h < 6 -> "Buenas noches"
-        h < 13 -> "Buenos días"
-        h < 21 -> "Buenas tardes"
-        else -> "Buenas noches"
-    }
 }
 
 /**

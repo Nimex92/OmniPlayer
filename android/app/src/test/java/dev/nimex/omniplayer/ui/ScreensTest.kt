@@ -16,6 +16,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.media3.common.Player
 import androidx.test.core.app.ApplicationProvider
 import coil3.ImageLoader
@@ -173,6 +174,7 @@ class ScreensTest {
         play = { tracks, start, shuffle, _ -> player.playQueue(tracks, start, shuffle) },
         likeToggle = { _, _ -> }, appScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Unconfined),
         logout = {},
+        account = Account("Lucía Prieto", "lucia@example.com", "musica.example"),
     )
 
     private fun waitFor(text: String) = compose.waitUntil(5_000) {
@@ -197,9 +199,10 @@ class ScreensTest {
     fun inicioAlbumReproductorYDescargas() {
         library.tracks.forEach { coverFile(it.id) }
         offline.collectionsFlow.value = listOf(DownloadedCollection("likes", "Tus me gusta", "t7"))
-        compose.setContent { OmniTheme { OmniShell(deps()) } }
+        compose.setContent { OmniTheme { OmniShell(deps(), userName = "Lucía Prieto") } }
 
         waitFor("Tu mix")
+        compose.onNodeWithText(", Lucía Prieto", substring = true).assertExists()
         waitFor("Escuchado hace poco")
         shot("inicio")
 
@@ -232,6 +235,23 @@ class ScreensTest {
         )
         compose.onNodeWithContentDescription("Descargas y ajustes").performClick()
         waitFor("Descargar también con datos")
+        compose.onNodeWithText("Tu cuenta").performScrollTo()
+        compose.onNodeWithText("Lucía Prieto").assertExists()
+        compose.onNodeWithText("lucia@example.com · musica.example").assertExists()
         shot("descargas")
+    }
+
+    @Test
+    fun inicioDeSesion() {
+        compose.setContent {
+            OmniTheme {
+                dev.nimex.omniplayer.ui.login.LoginScreen(
+                    initialServer = null, initialEmail = "lucia@example.com", sessionExpired = false,
+                    onSwitchAccount = {}, onLogin = { _, _, _ -> Result.failure(IOException()) },
+                )
+            }
+        }
+        waitFor("Entrar")
+        shot("login")
     }
 }

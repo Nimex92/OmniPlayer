@@ -3,15 +3,20 @@ package dev.nimex.omniplayer
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.size
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.unit.dp
 import dev.nimex.omniplayer.data.DownloadSummary
 import dev.nimex.omniplayer.session.SessionState
 import dev.nimex.omniplayer.ui.OmniRoot
@@ -37,7 +42,13 @@ class MainActivity : ComponentActivity() {
                 val downloaded by graph.downloads.progress.collectAsState(DownloadSummary(0, 0, 0, 0))
                 LaunchedEffect(Unit) { session.restore() }
                 if (!ready) {
-                    Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background))
+                    // Mientras se lee la sesión guardada: el logo en el centro, como en la pantalla de arranque.
+                    Box(
+                        Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Image(painterResource(R.drawable.omni_logo), contentDescription = null, modifier = Modifier.size(96.dp))
+                    }
                 } else when (val s = state) {
                     is SessionState.LoggedIn -> OmniRoot(graph, connection, s.user)
                     else -> LoginScreen(

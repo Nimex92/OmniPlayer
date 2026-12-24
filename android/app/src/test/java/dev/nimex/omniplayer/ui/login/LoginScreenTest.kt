@@ -4,6 +4,7 @@ import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import dev.nimex.omniplayer.ui.theme.OmniTheme
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -32,7 +33,7 @@ class LoginScreenTest {
 
     @Test fun usarOtraCuentaPideConfirmacionAntesDeBorrarLasDescargas() {
         show()
-        compose.onNodeWithText("Usar otra cuenta").performClick()
+        compose.onNodeWithText("Usar otra cuenta").performScrollTo().performClick()
         compose.onNodeWithText("Se borrarán las descargas de este móvil", substring = true).assertExists()
         assertEquals("sin confirmar no se cierra la sesión", 0, switches)
         compose.onNodeWithText("Cerrar sesión").performClick()
@@ -42,7 +43,7 @@ class LoginScreenTest {
 
     @Test fun cancelarNoCierraLaSesion() {
         show()
-        compose.onNodeWithText("Usar otra cuenta").performClick()
+        compose.onNodeWithText("Usar otra cuenta").performScrollTo().performClick()
         compose.onNodeWithText("Cancelar").performClick()
         compose.waitForIdle()
         assertEquals(0, switches)

@@ -26,6 +26,7 @@ fun ComposeTestRule.waitForText(text: String, timeoutMs: Long = 15_000) =
 /** Inicia sesión en el formulario contra el servidor falso. */
 fun ComposeTestRule.logIn(serverUrl: String) {
     waitForText("Entrar")
+    onNodeWithText("Cambiar").performClick()
     onNodeWithText("Servidor").performTextReplacement(serverUrl)
     onNodeWithText("Correo").performTextReplacement("lucia@example.com")
     onNodeWithText("Contraseña").performTextReplacement("contraseña-de-prueba")

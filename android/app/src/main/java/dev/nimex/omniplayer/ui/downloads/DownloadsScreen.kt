@@ -2,6 +2,7 @@ package dev.nimex.omniplayer.ui.downloads
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -13,6 +14,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -36,6 +38,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import dev.nimex.omniplayer.ui.Account
 import dev.nimex.omniplayer.ui.LocalDeps
 import dev.nimex.omniplayer.ui.components.BackBar
 import dev.nimex.omniplayer.ui.components.ConfirmDialog
@@ -44,6 +47,7 @@ import dev.nimex.omniplayer.ui.components.LogoutConfirmDialog
 import dev.nimex.omniplayer.ui.components.SectionTitle
 import dev.nimex.omniplayer.ui.components.formatBytes
 import dev.nimex.omniplayer.ui.theme.OmniColors
+import dev.nimex.omniplayer.ui.theme.OmniGradient
 
 private enum class Confirm { REMOVE_ALL, LOGOUT }
 
@@ -144,7 +148,13 @@ fun DownloadsScreen(onBack: () -> Unit, onOpenDownloaded: (String) -> Unit) {
                     enabled = sum.total > 0 || s.collections.isNotEmpty(),
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
                 ) { Text("Quitar todas las descargas") }
-                Spacer(Modifier.height(8.dp))
+            }
+        }
+        item(key = "cuenta") {
+            Column {
+                SectionTitle("Tu cuenta")
+                deps.account?.let { AccountRow(it) }
+                Spacer(Modifier.height(12.dp))
                 Button(
                     onClick = { confirm = Confirm.LOGOUT },
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
@@ -169,5 +179,40 @@ fun DownloadsScreen(onBack: () -> Unit, onOpenDownloaded: (String) -> Unit) {
             onDismiss = { confirm = null },
         )
         null -> Unit
+    }
+}
+
+/** La inicial en el círculo de la marca, el nombre y, debajo, el correo y el servidor. */
+@Composable
+private fun AccountRow(account: Account) {
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            Modifier.size(44.dp).clip(CircleShape).background(OmniGradient),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                (account.name.trim().ifEmpty { account.email }).take(1).uppercase(),
+                color = OmniColors.Fog,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+            )
+        }
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            if (account.name.isNotBlank()) {
+                Text(account.name, color = OmniColors.Fog, style = MaterialTheme.typography.titleMedium, maxLines = 1,
+                    overflow = TextOverflow.Ellipsis)
+            }
+            Text(
+                listOf(account.email, account.server).filter { it.isNotBlank() }.joinToString(" · "),
+                color = OmniColors.Haze,
+                style = MaterialTheme.typography.bodySmall,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
     }
 }

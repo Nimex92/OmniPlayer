@@ -28,6 +28,11 @@ class UiDeps(
     val appScope: CoroutineScope,
     /** Cierra la sesión (borra las descargas). */
     val logout: () -> Unit,
+    /** Con quién se ha entrado, para «Tu cuenta» en los ajustes. */
+    val account: Account? = null,
 )
+
+/** La cuenta con la sesión iniciada: nombre, correo y servidor (sin «https://»). */
+data class Account(val name: String, val email: String, val server: String)
 
 val LocalDeps = staticCompositionLocalOf<UiDeps> { error("Falta UiDeps") }
