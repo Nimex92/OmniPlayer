@@ -75,10 +75,10 @@ export function TrackVideo({ track }: { track: Track }) {
         className={`absolute inset-x-0 top-0 h-[68dvh] w-full object-cover transition-opacity duration-700 md:h-dvh ${visible ? 'opacity-100' : 'opacity-0'}`}
         style={{ maskImage: FADE, WebkitMaskImage: FADE }}
       />
-      {/* Que se lean la cabecera (arriba) y los controles (en el centro). */}
+      {/* Que se lean la cabecera (arriba) y, en escritorio, los controles (en el centro; en el móvil van abajo, ya sin vídeo). */}
       <div className="absolute inset-x-0 top-0 h-32 bg-gradient-to-b from-black/55 to-transparent" />
       <div
-        className="absolute inset-x-0 top-0 h-dvh"
+        className="absolute inset-x-0 top-0 hidden h-dvh md:block"
         style={{ background: 'radial-gradient(ellipse 75% 40% at 50% 50%, color-mix(in oklab, var(--color-ink) 70%, transparent) 0%, transparent 100%)' }}
       />
     </div>

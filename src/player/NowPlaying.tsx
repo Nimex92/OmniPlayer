@@ -33,7 +33,8 @@ export function NowPlaying() {
 
   if (!track) return null;
   const close = () => ref.current?.close();
-  // Con videoclip, el vídeo (o la portada mientras no le toca) va de fondo y los controles al centro de la pantalla.
+  // Con videoclip, el vídeo (o la portada mientras no le toca) va de fondo; los controles, abajo en el móvil y al
+  // centro de la pantalla en escritorio.
   const withClip = videoOn && track.hasVideo;
 
   const header = (
@@ -101,8 +102,8 @@ export function NowPlaying() {
           <TrackVideo track={track} />
           <div className="relative">
             <div className="absolute inset-x-0 top-0 z-10 mx-auto max-w-md px-6 pt-[max(1rem,env(safe-area-inset-top))] md:max-w-5xl md:px-10">{header}</div>
-            {/* La primera pantalla entera, con los controles justo en su centro; los ajustes, debajo (deslizando). */}
-            <div className="flex h-dvh items-center justify-center px-6">
+            {/* La primera pantalla entera, con los controles abajo (móvil) o en su centro (escritorio); los ajustes, debajo. */}
+            <div className="flex h-dvh items-end justify-center px-6 pb-[max(2rem,env(safe-area-inset-bottom))] md:items-center md:pb-0">
               <div className="w-full max-w-md md:max-w-lg">{controls}</div>
             </div>
             <div className="mx-auto max-w-md px-6 pb-[max(1.5rem,env(safe-area-inset-bottom))] md:max-w-lg">{settings}</div>
