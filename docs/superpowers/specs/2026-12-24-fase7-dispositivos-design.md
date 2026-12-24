@@ -38,7 +38,9 @@ Nimex escucha en el PC (web) y en el móvil (app Android, también en el coche).
 ## Lo que se ve
 
 - **Botón de dispositivos:** un altavoz junto a los controles del reproductor, en la web (barra de abajo y reproductor a pantalla completa) y en la app (mini reproductor y pantalla del reproductor).
-- **Selector:** al pulsar el botón se abre la lista «Dispositivos». Cada fila lleva un icono (ordenador o móvil) y un nombre automático, por ejemplo «Chrome en Linux» o «Xiaomi 14T». El que suena se marca y el propio dispositivo lleva «Este dispositivo». Elegir otro pasa la música allí: misma cola, mismo punto y mismo estado de pausa; el anterior se calla.
+- **Un dispositivo es un equipo, no una pestaña** (decisión de Nimex): el móvil, el PC de sobremesa, el portátil. Todas las pestañas de OmniPlayer abiertas en el mismo navegador de un equipo cuentan como un solo dispositivo en la lista. Las órdenes que van a ese equipo las ejecuta la pestaña que está sonando, o si no suena ninguna, la última que se usó. Cambiar de pestaña dentro del mismo equipo no cambia de dispositivo. (Un navegador no puede saber en qué equipo está: dos navegadores distintos en el mismo PC salen como dos dispositivos, y se distinguen por el nombre.)
+- **Nombre del dispositivo:** al principio uno automático: en el móvil el de Ajustes («Xiaomi 14T»); en el PC no se puede leer el nombre del equipo desde el navegador, así que empieza como «Chrome en Linux». Desde el selector, en la fila «Este dispositivo», «Cambiar nombre» permite llamarlo «Sobremesa-PC», «Portátil»… El nombre se guarda en ese equipo y se mantiene entre sesiones.
+- **Selector:** al pulsar el botón se abre la lista «Dispositivos». Cada fila lleva un icono (ordenador o móvil) y el nombre del equipo. El que suena se marca y el propio dispositivo lleva «Este dispositivo». Elegir otro pasa la música allí: misma cola, mismo punto y mismo estado de pausa; el anterior se calla.
 - **Aviso en los mandos:** cuando suena en otro dispositivo, el reproductor local enseña una franja violeta, «Escuchando en <nombre>». Los controles mandan órdenes en vez de tocar el audio local, y la barra de progreso avanza según el estado que llega del que suena.
 - **Si el que suena desaparece** (se cierra, se apaga o pierde la red): sale de la lista. Los mandos vuelven a mostrar la canción y la posición guardadas, en pausa, y le das al play para seguir en ese dispositivo.
 - **Al empezar a reproducir en un dispositivo que no estaba sonando** (le das al play aquí mientras suena en otro, sin pasar por el selector): la música pasa a este dispositivo y el otro se calla. Es lo que hace Spotify; así nunca suenan dos.
@@ -49,7 +51,7 @@ Nimex escucha en el PC (web) y en el móvil (app Android, también en el coche).
   - Lo que se espera: WebSocket.
   - Plan B: SSE para recibir y POST para mandar.
   - Requisito: tiene que pasar por el túnel de Cloudflare y por Traefik.
-- **Cada conexión** anuncia un dispositivo: id estable por instalación o navegador, nombre y tipo. El servidor:
+- **Cada conexión** anuncia un dispositivo: id estable por equipo (por instalación de la app o por navegador, compartido por todas sus pestañas), nombre y tipo. Varias conexiones con el mismo id son un único dispositivo en la lista. El servidor:
   - lleva en memoria la lista de dispositivos conectados de cada cuenta y cuál suena;
   - reparte entre los dispositivos de la misma cuenta los cambios de estado y las órdenes;
   - nunca mezcla cuentas.
