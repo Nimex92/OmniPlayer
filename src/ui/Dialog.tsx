@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } fr
 import { btnMd, ErrorText, inputClass, PrimaryButton, secondaryButton } from './Field.tsx';
 
 /** Ventana modal pequeña (nombre de una lista, confirmar un borrado). Se cierra con Escape o «Cancelar». */
-function Modal({ onClose, children }: { onClose: () => void; children: (titleId: string) => ReactNode }) {
+export function Modal({ onClose, children }: { onClose: () => void; children: (titleId: string) => ReactNode }) {
   const ref = useRef<HTMLDialogElement>(null);
   const titleId = useId();
   useEffect(() => {

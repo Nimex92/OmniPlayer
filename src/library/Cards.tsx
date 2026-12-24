@@ -1,9 +1,10 @@
 import type { ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { Play } from 'lucide-react';
-import type { Album, Artist } from '../api/types.ts';
+import type { Album, Artist, Person } from '../api/types.ts';
 import { usePlayer } from '../player/store.ts';
 import { tracksOfAlbums } from './queries.ts';
+import { Avatar } from '../ui/Avatar.tsx';
 import { Cover } from './Cover.tsx';
 
 /** Tarjeta de álbum: portada, título y una línea debajo. Al pasar el ratón, ▶ lo pone a sonar sin abrirlo. */
@@ -40,6 +41,17 @@ export function ArtistCard({ artist: a, subtitle = 'Artista' }: { artist: Artist
       <Cover trackId={a.coverTrackId} alt="" className="w-full rounded-full shadow-[0_8px_24px_rgb(0_0_0/0.45)]" />
       <span className="mt-2 block truncate font-semibold">{a.name}</span>
       <span className="block truncate text-sm text-haze">{subtitle}</span>
+    </Link>
+  );
+}
+
+/** Tarjeta de persona: foto redonda (o su inicial), nombre y «Perfil». */
+export function PersonCard({ person, to }: { person: Person; to: string }) {
+  return (
+    <Link to={to} className="block rounded-md transition-colors md:p-3 md:hover:bg-plum-2">
+      <Avatar person={person} className="aspect-square w-full text-5xl shadow-[0_8px_24px_rgb(0_0_0/0.45)]" />
+      <span className="mt-2 block truncate font-semibold">{person.name}</span>
+      <span className="block truncate text-sm text-haze">Perfil</span>
     </Link>
   );
 }

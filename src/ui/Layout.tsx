@@ -1,7 +1,8 @@
-import { NavLink, Outlet, useLocation } from 'react-router-dom';
+import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
 import { useEffect, useRef } from 'react';
-import { House, Library, LogOut, Search, Settings2 } from 'lucide-react';
+import { House, Library, Search, Settings2 } from 'lucide-react';
 import { useSession } from '../auth/useSession.ts';
+import { Avatar } from './Avatar.tsx';
 import { Logo } from './Brand.tsx';
 import { TopBar } from './TopBar.tsx';
 import { PlayerDock } from '../player/PlayerDock.tsx';
@@ -22,7 +23,7 @@ const MOBILE_NAV = [
  * Móvil: cabecera, contenido a pantalla completa, minirreproductor flotante y navegación abajo.
  */
 export function Layout() {
-  const { user, logout } = useSession();
+  const { user } = useSession();
   const items = user?.role === 'admin' ? [...MOBILE_NAV, { to: '/admin', label: 'Admin', icon: Settings2, end: false }] : MOBILE_NAV;
   const scroller = useRef<HTMLDivElement>(null);
   const { pathname } = useLocation();
@@ -56,9 +57,11 @@ export function Layout() {
             <Logo className="size-8" />
             <span className="font-display text-lg font-bold">OmniPlayer</span>
           </div>
-          <button type="button" onClick={logout} aria-label="Cerrar sesión" className="rounded-lg p-2 text-haze">
-            <LogOut className="size-5" aria-hidden />
-          </button>
+          {user && (
+            <Link to="/perfil" aria-label="Tu perfil" title={user.name} className="rounded-full">
+              <Avatar person={user} className="size-9 text-sm" />
+            </Link>
+          )}
         </header>
         <main className="px-5 pt-6 pb-44 md:px-6 md:pb-10">
           <Outlet />

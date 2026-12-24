@@ -41,3 +41,5 @@ export async function api<T>(path: string, init: RequestInit & { json?: unknown 
 }
 
 export const coverUrl = (trackId: string, size: 200 | 600 = 200) => `/api/v1/tracks/${trackId}/cover?size=${size}`;
+/** Foto de perfil de una persona; la versión cambia al subir otra (así el navegador no enseña la vieja). */
+export const avatarUrl = (userId: string, version: number) => `/api/v1/users/${userId}/avatar?v=${version}`;

@@ -15,3 +15,9 @@ export function formatLength(ms: number): string {
 }
 
 export const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+
+/** «2 listas públicas · 0 escuchas este mes»; sin las escuchas (perfil de otra persona) solo la primera parte. */
+export function profileLine(publicCount: number, playsThisMonth?: number): string {
+  const lists = plural(publicCount, 'lista pública', 'listas públicas');
+  return playsThisMonth === undefined ? lists : `${lists} · ${plural(playsThisMonth, 'escucha', 'escuchas')} este mes`;
+}

@@ -1,6 +1,7 @@
 import { Link, NavLink } from 'react-router-dom';
 import { House, LogOut, Settings2 } from 'lucide-react';
 import { useSession } from '../auth/useSession.ts';
+import { Avatar } from './Avatar.tsx';
 import { Logo } from './Brand.tsx';
 import { SearchBox } from './SearchBox.tsx';
 
@@ -25,9 +26,11 @@ export function TopBar() {
             <Settings2 className="size-5" aria-hidden />
           </NavLink>
         )}
-        <span title={user?.name} className="bg-brand grid size-10 place-items-center rounded-full border-4 border-plum-2 font-display text-sm font-bold text-white uppercase">
-          {user?.name.slice(0, 1)}
-        </span>
+        {user && (
+          <Link to="/perfil" aria-label="Tu perfil" title={user.name} className="rounded-full border-4 border-plum-2 transition hover:scale-105">
+            <Avatar person={user} className="size-10 text-sm" />
+          </Link>
+        )}
         <button type="button" onClick={logout} aria-label="Cerrar sesión" title="Cerrar sesión" className="grid size-10 place-items-center rounded-full text-haze transition hover:text-fog">
           <LogOut className="size-5" aria-hidden />
         </button>
