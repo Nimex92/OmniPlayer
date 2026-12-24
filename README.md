@@ -107,10 +107,10 @@ pierde la clave, el APK nuevo no podrá actualizar al instalado y habrá que des
    `http://omniplayer:80`. Sin Cloudflare Access delante: el inicio de sesión es el de la app (la app de Android
    usa `Bearer` y no podría pasar otra pantalla de login).
 5. En casa también responde en `https://musica.home.arpa` (Traefik).
-6. Los dispositivos usan un WebSocket en `/api/v1/devices/socket`: nginx ya lo deja pasar, pero lo de Cloudflare y
-   Traefik está sin comprobar. Después de desplegar, compruébalo en los dos nombres (`musica.example.com` y
-   `musica.home.arpa`): que la conexión sigue abierta más de 2 minutos sin cortarse y que a la API le llega la
-   cabecera `Origin` con el mismo host que `Host` (si no, el servidor la rechaza).
+6. Los dispositivos usan un WebSocket en `/api/v1/devices/socket`: nginx ya lo deja pasar y por Cloudflare
+   (`musica.example.com`) funciona: comprobado el 2026-12-24 con el móvil y Chrome conectados más de 2 minutos
+   sin cortes. Por Traefik (`musica.home.arpa`) está sin comprobar: si cambia la cabecera `Host` el servidor rechaza
+   la conexión del navegador, y su tiempo de espera podría cortarla cada minuto.
 
 Árbol de `DATA_DIR`: `db/omniplayer.db` (SQLite, WAL), `cache/transcodes/` (versiones AAC, máx. 20 GB),
 `cache/covers/` (miniaturas), `uploads/` (subidas a medias; se borran a los 7 días), `avatars/` (fotos de perfil; entran en la copia de
