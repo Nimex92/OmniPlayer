@@ -109,6 +109,15 @@ class DeviceLink(
 
     @Volatile private var connection: Job? = null
 
+    /** Lo último publicado: si suena al conectar, sale justo detrás del `hello`. */
+    @Volatile private var latest: DeviceState? = null
+
+    /**
+     * Este móvil ha mandado `playing: true` sin ser el activo y el servidor aún no lo ha visto: los `devices` que
+     * lleguen hasta el que lo hace activo salieron antes y no lo callan.
+     */
+    @Volatile private var claiming = false
+
     /** Una vez: observa red, sesión, primer plano y «sonando». */
     fun start() {
         if (!started.compareAndSet(false, true)) return
@@ -135,13 +144,22 @@ class DeviceLink(
         playing.value = value
     }
 
-    /** Publica lo que suena aquí: solo si está abierto y este es el activo o está sonando (si no, se ignoraría). */
+    /**
+     * Publica lo que suena aquí: solo si está abierto y este es el activo o está sonando (si no, se ignoraría).
+     * Sonando sin ser el activo, reclama serlo. Sin conexión se guarda para mandarlo al conectar.
+     */
     fun publish(state: DeviceState) {
-        if (activeHere() || state.playing) sendMessage(ClientMessage.State(state))
+        latest = state
+        val active = activeHere()
+        if (!active && !state.playing) return
+        val claim = !active
+        if (claim) claiming = true
+        if (!sendMessage(ClientMessage.State(state)) && claim) claiming = false
     }
 
     /** Posición cada [PROGRESS_EVERY_MS] mientras suena: solo cuenta si este es el activo. */
     fun progress(positionMs: Long, playing: Boolean) {
+        latest = latest?.copy(positionMs = positionMs, playing = playing)
         if (activeHere()) sendMessage(ClientMessage.Progress(positionMs, playing))
     }
 
@@ -149,6 +167,7 @@ class DeviceLink(
     suspend fun reset() {
         held.value = loggedIn.value
         refusedToken = null
+        latest = null
         socket?.close(CLOSE_NORMAL, null)
         connection?.cancelAndJoin()
         _state.value = DevicesState()
@@ -245,10 +264,16 @@ class DeviceLink(
                     Event.Opened -> {
                         onOpen()
                         val info = identity.info()
-                        _state.value = DevicesState(status = LinkStatus.OPEN, selfId = info.id)
                         // `conn` fijo por instalación (el id del dispositivo): al reconectar, sustituye a la vieja.
                         ws.send(DeviceJson.encode(ClientMessage.Hello(info, conn = info.id)))
+                        // Empezó a sonar sin conexión (auriculares, coche): reclama ser el activo tras el `hello`.
+                        val pending = latest?.takeIf { it.playing && playing.value }
+                        if (pending != null) {
+                            claiming = true
+                            ws.send(DeviceJson.encode(ClientMessage.State(pending)))
+                        }
                         socket = ws
+                        _state.value = DevicesState(status = LinkStatus.OPEN, selfId = info.id)
                     }
                     is Event.Text -> DeviceJson.decode(event.text)?.let { handle(ws, it) }
                     is Event.Closed -> return event.code
@@ -256,6 +281,7 @@ class DeviceLink(
             }
         } finally {
             socket = null
+            claiming = false
             ws.close(CLOSE_NORMAL, null)
         }
     }
@@ -285,7 +311,10 @@ class DeviceLink(
     private fun onDevices(msg: ServerMessage.Devices) {
         val prev = _state.value
         val activeId = msg.activeId
-        val controller = activeId != null && !(activeId == prev.selfId && msg.here)
+        val activeHere = activeId != null && activeId == prev.selfId && msg.here
+        if (activeHere) claiming = false
+        // Mientras se reclama, un `devices` con otro activo es de antes de que el servidor viera el `state`.
+        val controller = activeId != null && !activeHere && !claiming
         val remote = if (controller) {
             val name = msg.devices.firstOrNull { it.id == activeId }?.name ?: ""
             val old = prev.remote?.takeIf { it.deviceId == activeId }

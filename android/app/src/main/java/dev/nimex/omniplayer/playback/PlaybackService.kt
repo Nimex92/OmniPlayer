@@ -16,6 +16,7 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.common.Timeline
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.common.util.Util
 import androidx.media3.datasource.DataSourceBitmapLoader
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
@@ -34,6 +35,7 @@ import com.google.common.util.concurrent.MoreExecutors
 import dev.nimex.omniplayer.AppGraph
 import dev.nimex.omniplayer.OmniApp
 import dev.nimex.omniplayer.api.PlaybackState
+import dev.nimex.omniplayer.api.Track
 import dev.nimex.omniplayer.auto.AutoSearch
 import dev.nimex.omniplayer.auto.BrowseException
 import dev.nimex.omniplayer.auto.BrowseTree
@@ -41,6 +43,11 @@ import dev.nimex.omniplayer.auto.CoverProvider
 import dev.nimex.omniplayer.auto.canBrowseLibrary
 import dev.nimex.omniplayer.auto.isCarPackage
 import dev.nimex.omniplayer.auto.playClient
+import dev.nimex.omniplayer.devices.LinkStatus
+import dev.nimex.omniplayer.devices.PROGRESS_EVERY_MS
+import dev.nimex.omniplayer.devices.RemoteExecutor
+import dev.nimex.omniplayer.devices.RemotePlayer
+import dev.nimex.omniplayer.devices.toDeviceState
 import dev.nimex.omniplayer.session.SessionState
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -75,6 +82,14 @@ class PlaybackService : MediaLibraryService() {
     private lateinit var player: ExoPlayer
     private var session: MediaLibrarySession? = null
     private var ticker: Job? = null
+    private var progressTicker: Job? = null
+    private var publishJob: Job? = null
+
+    /** La cola ha cambiado (no solo su duración): se publica al momento. */
+    private var queueEdited = false
+
+    /** Último valor de [sounding] visto en `onEvents`. */
+    private var wasSounding = false
     private val accountWatch = AccountWatch()
     private val bitmapExecutor = Executors.newSingleThreadExecutor()
 
@@ -102,6 +117,9 @@ class PlaybackService : MediaLibraryService() {
 
     private val device = "OmniPlayer en ${Build.MODEL}"
 
+    /** Órdenes, traspasos y fin del que sonaba, que llegan de otros dispositivos por el canal. */
+    private val remote by lazy { RemoteExecutor(RemoteTarget(), scope) }
+
     override fun onCreate() {
         super.onCreate()
         graph = (application as OmniApp).graph
@@ -122,6 +140,11 @@ class PlaybackService : MediaLibraryService() {
         session = MediaLibrarySession.Builder(this, player, LibraryCallback())
             .setBitmapLoader(CacheBitmapLoader(bitmaps))
             .build()
+
+        // Las órdenes de otros dispositivos van al ExoPlayer: así las ven la notificación, la pantalla de bloqueo y
+        // Android Auto. Sin red el canal está cerrado y nada de esto se usa.
+        graph.devices.executor = remote
+        graph.devices.start()
 
         // El servicio puede arrancar sin la app (play desde los auriculares): se carga la sesión guardada.
         scope.launch { graph.session.restore() }
@@ -168,6 +191,10 @@ class PlaybackService : MediaLibraryService() {
         if (playOpen) closePlay(completed = false)
         save()
         ticker?.cancel()
+        progressTicker?.cancel()
+        publishJob?.cancel()
+        if (graph.devices.executor === remote) graph.devices.executor = null
+        graph.devices.setPlaying(false)
         session?.release()
         session = null
         player.removeListener(listener)
@@ -225,14 +252,40 @@ class PlaybackService : MediaLibraryService() {
 
         override fun onIsPlayingChanged(isPlaying: Boolean) {
             if (isPlaying) {
+                // Lo que se trajo de otro dispositivo ya suena aquí: vuelve a guardarse como siempre.
+                remote.onPlaying()
                 if (playOpen) playingSince = now() else openPlay()
                 startTicker()
+                startProgress()
             } else {
                 accumulate()
                 if (playOpen) graph.playReporter.progressed(listenedMs)
                 ticker?.cancel()
                 ticker = null
+                progressTicker?.cancel()
+                progressTicker = null
                 save()
+            }
+        }
+
+        /**
+         * Publicar en el canal: cola, canción, sonar/pausa, aleatorio y repetición al momento (un traspaso justo
+         * después tiene que partir de ello); un salto o el volumen, poco después.
+         */
+        override fun onEvents(player: Player, events: Player.Events) {
+            val nowSounding = sounding()
+            val soundingChanged = nowSounding != wasSounding
+            wasSounding = nowSounding
+            if (soundingChanged) graph.devices.setPlaying(nowSounding)
+            val edited = queueEdited
+            queueEdited = false
+            when {
+                edited || soundingChanged || events.containsAny(
+                    Player.EVENT_MEDIA_ITEM_TRANSITION,
+                    Player.EVENT_SHUFFLE_MODE_ENABLED_CHANGED,
+                    Player.EVENT_REPEAT_MODE_CHANGED,
+                ) -> publishNow()
+                events.containsAny(Player.EVENT_POSITION_DISCONTINUITY, Player.EVENT_VOLUME_CHANGED) -> publishSoon()
             }
         }
 
@@ -243,6 +296,7 @@ class PlaybackService : MediaLibraryService() {
         override fun onTimelineChanged(timeline: Timeline, reason: Int) {
             if (reason != Player.TIMELINE_CHANGE_REASON_PLAYLIST_CHANGED) return
             restoreGuard.queueChanged()
+            queueEdited = true
             val order = pendingShuffleOrder ?: return
             pendingShuffleOrder = null
             if (order.size == player.mediaItemCount && player.shuffleModeEnabled) {
@@ -290,9 +344,126 @@ class PlaybackService : MediaLibraryService() {
 
     /** La foto se hace aquí (hilo del reproductor); el guardado sigue aunque el servicio muera. */
     private fun save() {
-        if (!hasAccount()) return
+        // Una cola traída por otro dispositivo (`takeover`/`ended`) no pisa lo guardado hasta que suene aquí.
+        if (!hasAccount() || !remote.maySave()) return
         val state = player.snapshot(device) ?: return
         graph.appScope.launch { graph.playbackSync.save(state) }
+    }
+
+    // --- otros dispositivos ---
+
+    /**
+     * Suena o va a sonar (también mientras carga la canción siguiente): el canal sigue abierto en segundo plano y lo
+     * que se publica dice `playing: true`, para que un salto no cierre la conexión ni enseñe «Reproducir» un momento.
+     */
+    private fun sounding() = player.playWhenReady &&
+        player.playbackState != Player.STATE_IDLE &&
+        player.playbackState != Player.STATE_ENDED
+
+    /**
+     * Lo que suena, al canal. Con la conexión abierta o sonando (sin conexión se guarda para mandarlo al conectar:
+     * así un play desde el coche o los auriculares hace activo a este móvil y el servidor calla al otro).
+     */
+    private fun publishNow() {
+        publishJob?.cancel()
+        publishJob = null
+        if (!hasAccount()) return
+        val playing = sounding()
+        if (!playing && graph.devices.state.value.status != LinkStatus.OPEN) return
+        val state = player.snapshot(device)?.toDeviceState(playing, player.volume) ?: return
+        graph.devices.publish(state)
+    }
+
+    private fun publishSoon() {
+        publishJob?.cancel()
+        publishJob = scope.launch {
+            delay(PUBLISH_DELAY_MS)
+            publishNow()
+        }
+    }
+
+    /** `progress` cada [PROGRESS_EVERY_MS] mientras suena (el canal solo lo manda si este es el activo). */
+    private fun startProgress() {
+        if (progressTicker?.isActive == true) return
+        progressTicker = scope.launch {
+            while (isActive) {
+                delay(PROGRESS_EVERY_MS)
+                if (!player.isPlaying) break
+                if (hasAccount()) graph.devices.progress(player.currentPosition.coerceAtLeast(0), true)
+            }
+        }
+    }
+
+    /** El `ExoPlayer` para las órdenes de otros dispositivos. */
+    private inner class RemoteTarget : RemotePlayer<List<MediaItem>> {
+        override val playWhenReady get() = player.playWhenReady
+
+        override fun play() {
+            Util.handlePlayButtonAction(player)
+        }
+
+        override fun pause() {
+            player.pause()
+        }
+
+        override fun next() {
+            player.seekToNextMediaItem()
+        }
+
+        override fun previous() {
+            player.seekToPrevious()
+        }
+
+        override fun seekTo(ms: Long) {
+            player.seekTo(ms)
+        }
+
+        /** Igual que una cola puesta desde la app (`onSetMediaItems`): las canciones se resuelven aquí. */
+        override fun playTracks(tracks: List<Track>, index: Int, shuffle: Boolean) {
+            restoreGuard.queueChanged()
+            pendingShuffleOrder = null
+            queueFromCar = false
+            val startId = tracks.getOrNull(index)?.id
+            scope.launch {
+                if (!hasAccount()) return@launch
+                val items = resolve(tracks.map { it.toRequestItem() })
+                if (items.isEmpty()) return@launch
+                val start = items.indexOfFirst { it.mediaId == startId }.coerceAtLeast(0)
+                player.shuffleModeEnabled = shuffle
+                player.setMediaItems(items, start, 0)
+                player.prepare()
+                player.play()
+            }
+        }
+
+        override fun setShuffle(on: Boolean) {
+            player.shuffleModeEnabled = on
+        }
+
+        override fun setRepeat(mode: String) {
+            player.repeatMode = repeatToPlayer(mode)
+        }
+
+        override fun setVolume(value: Float) {
+            player.volume = value
+        }
+
+        override suspend fun fetch(playback: PlaybackState): List<MediaItem>? {
+            if (!hasAccount()) return null
+            val items = try {
+                itemsFor(playback)
+            } catch (e: IOException) {
+                Log.w(TAG, "No se puede cargar la cola de otro dispositivo", e)
+                return null
+            }
+            return items.takeIf { it.isNotEmpty() && hasAccount() }
+        }
+
+        override fun restore(playback: PlaybackState, queue: List<MediaItem>) {
+            pendingShuffleOrder = null
+            queueFromCar = false
+            player.restore(playback, queue)
+        }
     }
 
     // --- sesión ---
@@ -487,6 +658,7 @@ class PlaybackService : MediaLibraryService() {
         ): ListenableFuture<MutableList<MediaItem>> = scope.future {
             // Cola nueva desde un controlador: lo pendiente de reanudar o restaurar ya no vale.
             restoreGuard.queueChanged()
+            remote.queueChanged()
             pendingShuffleOrder = null
             try {
                 queueItems(mediaSession, controller, mediaItems)
@@ -509,6 +681,7 @@ class PlaybackService : MediaLibraryService() {
             startPositionMs: Long,
         ): ListenableFuture<MediaSession.MediaItemsWithStartPosition> = scope.future {
             restoreGuard.queueChanged()
+            remote.queueChanged()
             pendingShuffleOrder = null
             queueFromCar = isCar(mediaSession, controller)
             val account = carHasAccount()
@@ -627,6 +800,9 @@ class PlaybackService : MediaLibraryService() {
         /** Orden de la interfaz al abrir la app: cargar lo que sonaba si no suena nada. */
         const val CMD_RESTORE_ON_OPEN = "dev.nimex.omniplayer.RESTORE_ON_OPEN"
         private const val SAVE_EVERY_MS = 15_000L
+
+        /** Salto o volumen: se publican cuando se calman (cola, canción y sonar/pausa, al momento). */
+        private const val PUBLISH_DELAY_MS = 300L
         private const val TAG = "PlaybackService"
     }
 }

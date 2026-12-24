@@ -263,6 +263,52 @@ class DeviceLinkTest {
         assertEquals("false", side.next()["state"]!!.jsonObject["playing"]?.jsonPrimitive?.content)
     }
 
+    @Test fun alEmpezarASonarSinConexionReclamaNadaMasConectar() {
+        // Play desde los auriculares con la app cerrada: lo publicado se guarda y sale justo tras el `hello`.
+        link.publish(pausedState.copy(playing = true))
+        val side = upgrade()
+        link.setPlaying(true)
+        side.awaitOpen()
+        assertEquals("hello", side.next().type())
+        val claim = side.next()
+        assertEquals("state", claim.type())
+        assertEquals("true", claim["state"]!!.jsonObject["playing"]?.jsonPrimitive?.content)
+
+        // El `devices` que el servidor mandó por el `hello` (antes de ver el `state`) no calla este móvil.
+        side.send("""{"type":"devices","devices":[$other],"activeId":"3f1c2a9e-0000-4000-8000-000000000001","here":false}""")
+        side.send("""{"type":"devices","devices":[],"activeId":"$selfId","here":true}""")
+        until("activo") { link.state.value.here }
+        assertFalse("otherIsActive" in executor.calls)
+
+        // Después, otro que empieza a sonar sí lo calla.
+        side.send("""{"type":"devices","devices":[$other],"activeId":"3f1c2a9e-0000-4000-8000-000000000001","here":false}""")
+        until("callado") { "otherIsActive" in executor.calls }
+    }
+
+    @Test fun enPausaNoReclamaAlConectar() {
+        link.publish(pausedState)
+        val side = open()
+        side.send("""{"type":"devices","devices":[$other],"activeId":"3f1c2a9e-0000-4000-8000-000000000001","here":false}""")
+        until("callado") { "otherIsActive" in executor.calls }
+        assertNull("en pausa no se manda nada", side.messages.poll(200, TimeUnit.MILLISECONDS))
+    }
+
+    @Test fun playEnLaPantallaDeBloqueoSiendoMandoNoSeCallaConUnDevicesViejo() {
+        val side = open()
+        side.send("""{"type":"devices","devices":[$other],"activeId":"3f1c2a9e-0000-4000-8000-000000000001","here":false}""")
+        until("mando") { "otherIsActive" in executor.calls }
+        val before = executor.calls.size
+
+        link.publish(pausedState.copy(playing = true))
+        assertEquals("state", side.next().type())
+        // Un `devices` que salió antes de que el servidor viera el `state` (p. ej. un cambio de nombre).
+        side.send("""{"type":"devices","devices":[$other],"activeId":"3f1c2a9e-0000-4000-8000-000000000001","here":false}""")
+        side.send("""{"type":"devices","devices":[],"activeId":"$selfId","here":true}""")
+        until("activo") { link.state.value.here }
+        assertEquals(before, executor.calls.size)
+        assertNull(link.state.value.remote)
+    }
+
     @Test fun cambiarNombreLoManda() {
         val side = open()
         assertTrue(runBlocking { link.rename("Coche") })
