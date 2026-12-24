@@ -29,6 +29,8 @@ export interface Config {
   downloadsDir: string;
   /** Videoclips (fuera de la carpeta de música, para que Jellyfin no los vea). */
   videosDir: string;
+  /** Fotos de perfil (una por persona, cuadrada de 512 px en JPEG). */
+  avatarDir: string;
 }
 
 /** Lee la configuración del entorno y crea el árbol de carpetas de DATA_DIR si falta. */
@@ -54,6 +56,7 @@ export function loadConfig(env: NodeJS.ProcessEnv): Config {
     ytdlpBin: env.YTDLP_BIN === 'off' ? null : (env.YTDLP_BIN ?? join(dataDir, 'bin', 'yt-dlp')),
     downloadsDir: sub('tmp/downloads'),
     videosDir: sub('videos'),
+    avatarDir: sub('avatars'),
     homeNetworks: (env.HOME_NETWORKS ?? '192.168.1.0/24').split(',').map((s) => s.trim()).filter(Boolean),
   };
   if (env.ADMIN_EMAIL?.trim()) config.adminEmail = env.ADMIN_EMAIL.trim().toLowerCase();

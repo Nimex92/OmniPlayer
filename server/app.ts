@@ -16,6 +16,7 @@ import { makeDeezer, type Deezer } from './recs/deezer.ts';
 import { homePublicIpResolver } from './stream/quality.ts';
 import { makeYtdlp, type Ytdlp } from './downloads/ytdlp.ts';
 import { makeDownloader } from './downloads/queue.ts';
+import { profileRoutes } from './profile/routes.ts';
 import { downloadRoutes } from './downloads/routes.ts';
 
 export interface AppDeps {
@@ -46,6 +47,7 @@ export function createApp(deps: AppDeps): Hono<AppEnv> {
   api.route('/', streamRoutes(deps.db, deps.config, auth, deps.homePublicIp ?? homePublicIpResolver(deps.config.homePublicIp)));
   api.route('/', playRoutes(deps.db, auth));
   api.route('/', meRoutes(deps.db, auth, now));
+  api.route('/', profileRoutes(deps.db, deps.config, auth, now));
   api.route('/', recsRoutes(deps.db, auth, now, deezer ?? undefined));
   api.route('/', discoverRoutes(deps.db, auth, now, deezer));
   api.route('/', downloadRoutes(deps.db, deps.config, auth, downloader));

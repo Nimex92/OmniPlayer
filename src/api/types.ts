@@ -6,6 +6,25 @@ export interface User {
   email: string;
   name: string;
   role: 'admin' | 'user';
+  /** Versión de la foto de perfil (ms) o null sin foto. */
+  avatarVersion: number | null;
+}
+
+export interface Person {
+  id: string;
+  name: string;
+  avatarVersion: number | null;
+}
+
+export interface MyProfile extends Person {
+  email: string;
+  publicPlaylistCount: number;
+  playsThisMonth: number;
+}
+
+export interface UserProfile extends Person {
+  publicPlaylistCount: number;
+  playlists: Playlist[];
 }
 
 export interface Artist {

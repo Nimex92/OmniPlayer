@@ -22,12 +22,37 @@ components:
       properties: { error: { type: string } }
     User:
       type: object
-      required: [id, email, name, role]
+      required: [id, email, name, role, avatarVersion]
       properties:
         id: { type: string }
         email: { type: string }
         name: { type: string }
         role: { type: string, enum: [admin, user] }
+        avatarVersion: { type: [integer, 'null'], description: 'Versión de la foto de perfil (ms) o null sin foto; se pide como ?v= en /users/{id}/avatar.' }
+    Person:
+      type: object
+      required: [id, name, avatarVersion]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        avatarVersion: { type: [integer, 'null'] }
+    MyProfile:
+      allOf:
+        - { $ref: '#/components/schemas/Person' }
+        - type: object
+          required: [email, publicPlaylistCount, playsThisMonth]
+          properties:
+            email: { type: string }
+            publicPlaylistCount: { type: integer }
+            playsThisMonth: { type: integer, description: Escuchas propias contadas en los últimos 30 días. }
+    UserProfile:
+      allOf:
+        - { $ref: '#/components/schemas/Person' }
+        - type: object
+          required: [publicPlaylistCount, playlists]
+          properties:
+            publicPlaylistCount: { type: integer }
+            playlists: { type: array, items: { $ref: '#/components/schemas/Playlist' } }
     Session:
       type: object
       required: [token, user]
@@ -256,6 +281,44 @@ paths:
       description: Las más escuchadas por todas las cuentas (escuchas de 30 s o más); si no llegan a 5, se completan con el resto por año y pista.
       responses:
         '200': { description: OK, content: { application/json: { schema: { type: object, properties: { tracks: { type: array, items: { $ref: '#/components/schemas/Track' } } } } } } }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /me/profile:
+    get:
+      summary: Tu perfil (nombre, correo, foto y contadores)
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { type: object, properties: { profile: { $ref: '#/components/schemas/MyProfile' } } } } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+    patch:
+      summary: Cambiar tu nombre
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [name], properties: { name: { type: string, minLength: 1, maxLength: 80 } } } } } }
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { type: object, properties: { profile: { $ref: '#/components/schemas/MyProfile' } } } } } }
+        '400': { description: Nombre vacío o demasiado largo. }
+  /me/avatar:
+    put:
+      summary: Poner o cambiar tu foto (JPEG, PNG, WebP o GIF, hasta 10 MB; se guarda cuadrada de 512 px)
+      requestBody: { required: true, content: { 'image/*': { schema: { type: string, format: binary } } } }
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { type: object, properties: { profile: { $ref: '#/components/schemas/MyProfile' } } } } } }
+        '400': { description: No es una foto admitida o no se ha podido leer. }
+        '413': { description: Pasa de 10 MB. }
+    delete:
+      summary: Quitar tu foto
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { type: object, properties: { profile: { $ref: '#/components/schemas/MyProfile' } } } } } }
+  /users/{id}:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    get:
+      summary: Perfil de otra persona (sin correo ni escuchas); una cuenta desactivada responde 404
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { type: object, properties: { profile: { $ref: '#/components/schemas/UserProfile' } } } } } }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /users/{id}/avatar:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    get:
+      summary: 'Foto de perfil en JPEG (pídela con ?v=avatarVersion; la respuesta es inmutable)'
+      responses:
+        '200': { description: OK, content: { image/jpeg: { schema: { type: string, format: binary } } } }
         '404': { $ref: '#/components/responses/NotFound' }
   /me/recent:
     get:

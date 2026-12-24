@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { mkdtempSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { openDatabase } from '../../server/db.ts';
+import { DatabaseSync } from 'node:sqlite';
+import { MIGRATIONS, openDatabase } from '../../server/db.ts';
 import { loadConfig } from '../../server/config.ts';
 
 const tmp = () => mkdtempSync(join(tmpdir(), 'omniplayer-'));
@@ -10,9 +11,9 @@ const tmp = () => mkdtempSync(join(tmpdir(), 'omniplayer-'));
 describe('base de datos', () => {
   it('migra una base vacía', () => {
     const db = openDatabase(':memory:');
-    expect((db.prepare('PRAGMA user_version').get() as { user_version: number }).user_version).toBe(6);
+    expect((db.prepare('PRAGMA user_version').get() as { user_version: number }).user_version).toBe(7);
     const names = (db.prepare("SELECT name FROM sqlite_master WHERE type IN ('table','view')").all() as { name: string }[]).map((r) => r.name);
-    for (const t of ['users', 'sessions', 'invites', 'tracks', 'track_overrides', 'files', 'tracks_view', 'plays', 'tracks_fts', 'likes', 'playlists', 'playlist_entries', 'playback', 'deezer_artists', 'deezer_cache', 'downloads', 'videos']) {
+    for (const t of ['users', 'sessions', 'invites', 'tracks', 'track_overrides', 'files', 'tracks_view', 'plays', 'tracks_fts', 'likes', 'playlists', 'playlist_entries', 'playback', 'deezer_artists', 'deezer_cache', 'downloads', 'videos', 'saved_playlists']) {
       expect(names).toContain(t);
     }
   });
@@ -46,8 +47,23 @@ describe('base de datos', () => {
   it('loadConfig crea el árbol de DATA_DIR', () => {
     const dataDir = tmp();
     const config = loadConfig({ DATA_DIR: dataDir, MUSIC_DIR: tmp() });
-    for (const d of ['db', 'cache/transcodes', 'cache/covers', 'uploads', 'backups']) expect(existsSync(join(dataDir, d))).toBe(true);
+    for (const d of ['db', 'cache/transcodes', 'cache/covers', 'uploads', 'backups', 'avatars']) expect(existsSync(join(dataDir, d))).toBe(true);
     expect(config.homeNetworks).toEqual(['192.168.1.0/24']);
     expect(config.port).toBe(3000);
+  });
+
+  it('las listas de antes de la migración 7 siguen privadas', () => {
+    const path = join(tmp(), 'old.db');
+    const old = new DatabaseSync(path);
+    old.exec('PRAGMA foreign_keys = ON');
+    for (const m of MIGRATIONS.slice(0, 6)) old.exec(m);
+    old.exec('PRAGMA user_version = 6');
+    old.exec("INSERT INTO users (id, email, name, role, created_at) VALUES ('u1', 'a@b', 'A', 'user', 0)");
+    old.exec("INSERT INTO playlists (id, user_id, name, created_at, updated_at) VALUES ('p1', 'u1', 'Vieja', 0, 0)");
+    old.close();
+    const db = openDatabase(path);
+    expect((db.prepare('PRAGMA user_version').get() as { user_version: number }).user_version).toBe(7);
+    expect(db.prepare('SELECT is_public FROM playlists').get()).toEqual({ is_public: 0 });
+    db.close();
   });
 });

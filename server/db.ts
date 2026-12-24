@@ -11,10 +11,11 @@ export interface UserRow {
   disabled: number;
   created_at: number;
   last_login_at: number | null;
+  avatar_updated_at: number | null;
 }
 
 /** Migraciones en orden: cada una se aplica una sola vez (`PRAGMA user_version`). */
-const MIGRATIONS = [
+export const MIGRATIONS = [
   `CREATE TABLE users (
      id TEXT PRIMARY KEY,
      email TEXT NOT NULL UNIQUE COLLATE NOCASE,
@@ -205,6 +206,17 @@ const MIGRATIONS = [
   // Fase 5: la app de Android reenvía escuchas pendientes; `client_play_id` (lo genera el cliente) evita duplicarlas.
   `ALTER TABLE plays ADD COLUMN client_play_id TEXT;
    CREATE UNIQUE INDEX plays_client ON plays(user_id, client_play_id) WHERE client_play_id IS NOT NULL;`,
+  // Fase 6: foto de perfil (`avatar_updated_at` hace de versión), listas públicas (todas empiezan privadas) y listas guardadas de otros.
+  `ALTER TABLE users ADD COLUMN avatar_updated_at INTEGER;
+   ALTER TABLE playlists ADD COLUMN is_public INTEGER NOT NULL DEFAULT 0;
+   CREATE TABLE saved_playlists (
+     user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+     playlist_id TEXT NOT NULL REFERENCES playlists(id) ON DELETE CASCADE,
+     saved_at INTEGER NOT NULL,
+     PRIMARY KEY (user_id, playlist_id)
+   );
+   CREATE INDEX saved_playlists_list ON saved_playlists(playlist_id);
+   CREATE INDEX playlists_public ON playlists(is_public) WHERE is_public = 1;`,
 ];
 
 export function openDatabase(path: string): DatabaseSync {

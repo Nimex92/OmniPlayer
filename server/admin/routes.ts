@@ -1,4 +1,6 @@
 import { Hono } from 'hono';
+import { rmSync } from 'node:fs';
+import { join } from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
 import type { Config } from '../config.ts';
 import type { Role, UserRow } from '../db.ts';
@@ -69,6 +71,7 @@ export function adminRoutes(db: DatabaseSync, config: Config, auth: Auth, now: (
     if (!target) throw new HttpError(404, 'No existe ese usuario.');
     ensureAdminsRemain(target, { deleted: true });
     db.prepare('DELETE FROM users WHERE id = ?').run(target.id);
+    rmSync(join(config.avatarDir, `${target.id}.jpg`), { force: true });
     return c.body(null, 204);
   });
 

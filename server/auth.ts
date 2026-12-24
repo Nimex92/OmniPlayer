@@ -19,11 +19,13 @@ export interface PublicUser {
   email: string;
   name: string;
   role: Role;
+  /** `users.avatar_updated_at` (ms) o null sin foto; el cliente lo pide como `?v=`. */
+  avatarVersion: number | null;
 }
 
 export type AppEnv = { Variables: { user: PublicUser; sessionHash: string } };
 
-export const toPublic = (u: UserRow): PublicUser => ({ id: u.id, email: u.email, name: u.name, role: u.role });
+export const toPublic = (u: UserRow): PublicUser => ({ id: u.id, email: u.email, name: u.name, role: u.role, avatarVersion: u.avatar_updated_at });
 
 export async function readJson(c: Context): Promise<Record<string, unknown>> {
   try {
@@ -237,7 +239,7 @@ export function makeAuth(db: DatabaseSync, now: () => number): Auth {
     if (q.userByEmail.get(inv.email)) throw new HttpError(409, 'Ya existe una cuenta con ese correo. Inicia sesión.');
     const user: UserRow = {
       id: newId(), email: inv.email.toLowerCase(), name, role: inv.role, password_hash: await hashPassword(pass),
-      disabled: 0, created_at: now(), last_login_at: null,
+      disabled: 0, created_at: now(), last_login_at: null, avatar_updated_at: null,
     };
     db.prepare('INSERT INTO users (id, email, name, role, password_hash, created_at) VALUES (?, ?, ?, ?, ?, ?)').run(
       user.id, user.email, user.name, user.role, user.password_hash, user.created_at,

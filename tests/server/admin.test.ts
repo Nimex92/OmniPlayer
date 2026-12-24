@@ -65,7 +65,7 @@ describe('administración', () => {
   it('la lista de usuarios no expone contraseñas', async () => {
     const { users } = (await (await asAdmin('/api/v1/admin/users')).json()) as { users: Record<string, unknown>[] };
     expect(users.length).toBeGreaterThan(0);
-    for (const u of users) expect(Object.keys(u).toSorted()).toEqual(['createdAt', 'disabled', 'email', 'id', 'lastLoginAt', 'name', 'role']);
+    for (const u of users) expect(Object.keys(u).toSorted()).toEqual(['avatarVersion', 'createdAt', 'disabled', 'email', 'id', 'lastLoginAt', 'name', 'role']);
   });
 
   it('desactivar cierra sus sesiones; reactivar le deja entrar otra vez', async () => {
