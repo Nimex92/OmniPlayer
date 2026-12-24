@@ -160,3 +160,30 @@ describe('cambiar o quitar solo el videoclip', () => {
     await call(admin.token, '/admin/downloads/no-existe/video', { method: 'POST', json: { youtube: 'https://youtu.be/clip-x' } }, 404);
   });
 });
+
+describe('una descarga fallida, con el enlace que tú digas', () => {
+  it('se baja ese vídeo, se etiqueta con lo de Deezer, entra en la biblioteca y se quitan los intentos fallidos repetidos', { timeout: 60_000 }, async () => {
+    const start = async () => settled((await call<DownloadJob>(admin.token, '/downloads', { method: 'POST', json: { deezerTrackId: 9601 } }, 202)).id);
+    const first = await start();
+    const second = await start();
+    expect([first.status, second.status]).toEqual(['failed', 'failed']);
+
+    const begun = await replace(second.id, 'https://www.youtube.com/watch?v=yt-self-esteem-a-mano&list=RDx&start_radio=1');
+    expect(['queued', 'downloading']).toContain(begun.status);
+    const done = await settled(second.id);
+    expect(done).toMatchObject({ status: 'done', error: null, youtubeId: 'yt-self-esteem-a-mano' });
+    expect(done.path).toMatch(/Self Esteem\.m4a$/);
+    expect(existsSync(join(t.config.musicDir, done.path!))).toBe(true);
+    expect((await call<Track>(user.token, `/tracks/${done.trackId}`)).title).toBe('Self Esteem');
+    expect(done.videoStatus).toMatch(/done|none/); // y su videoclip se busca como siempre
+    // El otro intento fallido de la misma canción ya no hace falta.
+    await call(admin.token, `/downloads/${first.id}`, {}, 404);
+  });
+
+  it('una fallida sin enlace válido sigue fallida', async () => {
+    const failed = await settled((await call<DownloadJob>(admin.token, '/downloads', { method: 'POST', json: { deezerTrackId: 9602 } }, 202)).id);
+    if (failed.status !== 'failed') return; // si el falso encuentra esta, la prueba no aplica
+    await replace(failed.id, 'no es un enlace', 400);
+    expect((await call<DownloadJob>(admin.token, `/downloads/${failed.id}`)).status).toBe('failed');
+  });
+});

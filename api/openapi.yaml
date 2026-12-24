@@ -713,7 +713,7 @@ paths:
   /admin/downloads/{id}/replace:
     parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
     post:
-      summary: Cambiar el audio de una descarga por el de otro vídeo de YouTube (mismo archivo y etiquetas; escuchas, me gusta y listas pasan a la nueva)
+      summary: Descargar una fallida con ese vídeo de YouTube, o cambiar el audio de una hecha por el de ese vídeo (mismo archivo y etiquetas; escuchas, me gusta y listas pasan a la nueva)
       requestBody:
         required: true
         content:

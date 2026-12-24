@@ -1,11 +1,11 @@
 import { useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { Clapperboard, ExternalLink, Music, X } from 'lucide-react';
+import { Clapperboard, Download, ExternalLink, Music, X } from 'lucide-react';
 import type { DownloadJob } from '../api/types.ts';
 import { ConfirmDialog, PromptDialog } from '../ui/Dialog.tsx';
 import { Loading, Problem } from '../ui/States.tsx';
 import { externalCover } from '../library/recs.ts';
-import { describe, removeDownload, removeDownloadClip, replaceDownload, setDownloadClip, useAdminDownloads } from '../library/downloads.ts';
+import { describe, downloadWithLink, removeDownload, removeDownloadClip, replaceDownload, setDownloadClip, useAdminDownloads } from '../library/downloads.ts';
 
 const when = new Intl.DateTimeFormat('es-ES', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 
@@ -36,14 +36,14 @@ export function DownloadsPage() {
   const q = useAdminDownloads();
   const qc = useQueryClient();
   const [confirm, setConfirm] = useState<DownloadJob | null>(null);
-  const [changing, setChanging] = useState<{ job: DownloadJob; what: 'audio' | 'clip' } | null>(null);
+  const [changing, setChanging] = useState<{ job: DownloadJob; what: 'link' | 'audio' | 'clip' } | null>(null);
   if (q.isPending) return <Loading />;
   if (q.isError) return <Problem error={q.error} />;
   const items = q.data;
   return (
     <div className="max-w-4xl">
       <p className="mb-6 text-sm text-haze">
-        Canciones que OmniPlayer ha bajado de YouTube al darle al play a algo de fuera. Si alguna no es la buena, cámbiale el audio o el videoclip pegando el enlace de otro vídeo. Borrar quita el
+        Canciones que OmniPlayer ha bajado de YouTube al darle al play a algo de fuera. Si alguna no es la buena, cámbiale el audio o el videoclip pegando el enlace de otro vídeo; si no encontró una, descárgala con el enlace que quieras. Borrar quita el
         archivo de la carpeta de música; tus archivos de siempre no se pueden borrar desde aquí.
       </p>
       {!items.length ? (
@@ -101,6 +101,19 @@ export function DownloadsPage() {
                     <Clapperboard className="size-4" aria-hidden />
                   </button>
                 </>
+              ) : j.status === 'failed' ? (
+                <>
+                  <button
+                    type="button"
+                    aria-label={`Descargar ${j.title} con un enlace`}
+                    title="Descargar con un enlace de YouTube"
+                    onClick={() => setChanging({ job: j, what: 'link' })}
+                    className="grid size-8 shrink-0 place-items-center rounded-full text-haze hover:bg-fog/10 hover:text-fog"
+                  >
+                    <Download className="size-4" aria-hidden />
+                  </button>
+                  <span className="size-8 shrink-0" />
+                </>
               ) : (
                 <span className="w-16 shrink-0" />
               )}
@@ -119,6 +132,17 @@ export function DownloadsPage() {
             </li>
           ))}
         </ul>
+      )}
+      {changing?.what === 'link' && (
+        <PromptDialog
+          title="Descargar con un enlace"
+          label="Enlace de YouTube"
+          hint={<>Se descarga el audio de ese vídeo como «{changing.job.title}» de {changing.job.artist}, con sus datos de Deezer, y se busca su videoclip.</>}
+          confirm="Descargar"
+          maxLength={500}
+          onSubmit={(link) => downloadWithLink(changing.job, link, qc)}
+          onClose={() => setChanging(null)}
+        />
       )}
       {changing?.what === 'audio' && (
         <PromptDialog

@@ -23,8 +23,9 @@ export interface Downloader {
   /** Borra el archivo descargado (solo si lo creó OmniPlayer) o un intento fallido. */
   remove(id: string): Promise<void>;
   /**
-   * Cambia el audio de una descarga por el de otro vídeo de YouTube (cuando la que eligió no era la buena). Mismo
-   * archivo y etiquetas; escuchas, me gusta, listas y colas pasan a la canción nueva; el videoclip se busca de nuevo.
+   * Una fallida se descarga con ese vídeo de YouTube en vez de buscarlo. A una hecha se le cambia el audio por el de ese
+   * vídeo (cuando la que eligió no era la buena): mismo archivo y etiquetas; escuchas, me gusta, listas y colas pasan a
+   * la canción nueva; el videoclip se busca de nuevo.
    */
   replace(id: string, youtubeId: string): DownloadJob;
   /** Pone como videoclip un vídeo concreto (si suena como la canción; si no, se queda el de antes). */
@@ -142,7 +143,8 @@ export function makeDownloader(o: { db: DatabaseSync; config: Config; deezer: De
     return { tagged, meta };
   }
 
-  async function work(id: string, t: DzTrack): Promise<void> {
+  /** Baja y etiqueta una canción. Con `videoId` (un enlace pegado a mano) no se busca en YouTube: se usa ese vídeo. */
+  async function work(id: string, t: DzTrack, videoId?: string): Promise<void> {
     const yt = ytdlp!;
     const dir = join(config.downloadsDir, id);
     try {
@@ -150,8 +152,8 @@ export function makeDownloader(o: { db: DatabaseSync; config: Config; deezer: De
       let file: string;
       for (let updated = false; ; ) {
         try {
-          set(id, { status: 'searching' });
-          const video = pickVideo({ title: t.title, artist: t.artist.name, durationSec: t.duration }, await yt.search(`${t.artist.name} - ${t.title}`));
+          set(id, { status: videoId ? 'downloading' : 'searching' });
+          const video = videoId ? { id: videoId } : pickVideo({ title: t.title, artist: t.artist.name, durationSec: t.duration }, await yt.search(`${t.artist.name} - ${t.title}`));
           set(id, { status: 'downloading', youtube_id: video.id });
           progress.set(id, 0);
           file = await yt.download(video.id, dir, (p) => progress.set(id, p));
@@ -176,7 +178,8 @@ export function makeDownloader(o: { db: DatabaseSync; config: Config; deezer: De
         finished_at: now(),
         video_status: added && placed.trackId ? 'pending' : null,
       });
-      if (added && placed.trackId) enqueue(clips, () => clipWork(id));
+      // Con un enlace pegado a mano, ese vídeo es el primer candidato a videoclip.
+      if (added && placed.trackId) enqueue(clips, () => clipWork(id, videoId));
     } catch (e) {
       const msg = e instanceof DeezerError ? 'Deezer no responde ahora mismo. Prueba más tarde.' : e instanceof Error ? e.message : String(e);
       console.error(`Descarga ${id} fallida:`, msg);
@@ -382,6 +385,27 @@ export function makeDownloader(o: { db: DatabaseSync; config: Config; deezer: De
       const r = row(id);
       if (!r) throw new HttpError(404, 'No existe esa descarga.');
       if (ACTIVE.includes(r.status)) throw new HttpError(409, 'Espera a que termine la descarga.');
+      if (r.status === 'failed') {
+        // No se encontró sola en YouTube: se descarga con el enlace que has pegado.
+        const other = db
+          .prepare(`SELECT 1 FROM downloads WHERE deezer_track_id = ? AND id <> ? AND status <> 'failed'`)
+          .get(r.deezer_track_id, id);
+        if (other) throw new HttpError(409, 'Esta canción ya se está descargando o ya está en la biblioteca.');
+        // Los otros intentos fallidos de la misma canción ya no dicen nada nuevo.
+        db.prepare(`DELETE FROM downloads WHERE deezer_track_id = ? AND id <> ? AND status = 'failed'`).run(r.deezer_track_id, id);
+        set(id, { status: 'queued', error: null, youtube_id: youtubeId, finished_at: null });
+        enqueue(songs, async () => {
+          let t: DzTrack;
+          try {
+            t = await deezer.track(r.deezer_track_id);
+          } catch {
+            set(id, { status: 'failed', error: 'Deezer no responde ahora mismo. Prueba más tarde.', finished_at: now() });
+            return;
+          }
+          await work(id, t, youtubeId);
+        });
+        return toJob(row(id)!);
+      }
       if (r.status !== 'done' || !r.path || !r.track_id) throw new HttpError(409, 'Solo se pueden cambiar las canciones que descargó OmniPlayer.');
       if (r.youtube_id === youtubeId) throw new HttpError(400, 'Ya suena ese vídeo.');
       set(id, { status: 'downloading', error: null, youtube_id: youtubeId });

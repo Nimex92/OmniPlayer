@@ -143,6 +143,13 @@ export async function replaceDownload(job: DownloadJob, link: string, qc: QueryC
   await qc.invalidateQueries({ queryKey: ['admin', 'downloads'] });
 }
 
+/** Una que no se encontró sola en YouTube: se descarga con el enlace que se pega. */
+export async function downloadWithLink(job: DownloadJob, link: string, qc: QueryClient) {
+  await api(`/admin/downloads/${job.id}/replace`, { method: 'POST', json: { youtube: link } });
+  toast(`Descargando «${job.title}» con tu enlace…`);
+  await qc.invalidateQueries({ queryKey: ['admin', 'downloads'] });
+}
+
 /** Pone como videoclip el de otro vídeo de YouTube (el servidor comprueba que suena como la canción). */
 export async function setDownloadClip(job: DownloadJob, link: string, qc: QueryClient) {
   await api(`/admin/downloads/${job.id}/video`, { method: 'POST', json: { youtube: link } });

@@ -81,6 +81,35 @@ test('buscador: lo de fuera enseña 25 y «Mostrar más» va enseñando el resto
   await main.getByRole('radiogroup', { name: 'Mostrar' }).getByText('Todo', { exact: true }).click();
 });
 
+test('admin: una que no se encuentra en YouTube se descarga con el enlace que pegues', async ({ page }) => {
+  await login(page);
+  await page.goto('/buscar?q=self%20esteem');
+  const outside = page.getByRole('main').getByRole('list', { name: 'Canciones fuera de tu biblioteca' });
+  await outside.getByRole('button', { name: 'Reproducir Self Esteem' }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'No se ha podido descargar «Self Esteem»' })).toBeVisible({ timeout: 15_000 });
+
+  await page.goto('/admin/descargas');
+  const list = page.getByRole('list', { name: 'Descargas' });
+  await expect(list).toContainText('No he encontrado en YouTube «Self Esteem»');
+  await list.getByRole('button', { name: 'Descargar Self Esteem con un enlace' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Descargar con un enlace' });
+  await expect(dialog).toContainText('Self Esteem');
+  await dialog.getByLabel('Enlace de YouTube').fill('https://www.youtube.com/watch?v=yt-self-esteem-buena&list=RDx&start_radio=1');
+  await dialog.getByRole('button', { name: 'Descargar' }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByRole('status').filter({ hasText: 'Descargando «Self Esteem» con tu enlace' })).toBeVisible();
+  await expect(list).toContainText('The Offspring/Smash/', { timeout: 20_000 });
+  await expect(list).not.toContainText('No he encontrado en YouTube');
+  await expect(list.getByRole('button', { name: 'Cambiar el audio de Self Esteem' })).toBeVisible();
+  expect(db().prepare("SELECT youtube_id FROM downloads WHERE title = 'Self Esteem'").all()).toEqual([{ youtube_id: 'yt-self-esteem-buena' }]);
+
+  // Se deja la biblioteca como estaba, que otras pruebas cuentan los álbumes.
+  await expect(list).toContainText(/(Con|Sin) videoclip/, { timeout: 20_000 });
+  await list.getByRole('button', { name: 'Borrar Self Esteem de la biblioteca' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Borrar' }).click();
+  await expect(page.getByRole('status').filter({ hasText: '«Self Esteem» borrada de la biblioteca' })).toBeVisible();
+});
+
 test('admin: en el buscador, el play de una de fuera la descarga, suena y queda en la biblioteca; luego se borra', async ({ page }) => {
   await login(page);
   await page.goto('/buscar?q=going%20under');
@@ -123,8 +152,11 @@ test('admin: en el buscador, el play de una de fuera la descarga, suena y queda 
   await clip.getByLabel('Enlace de YouTube').fill('https://youtu.be/clip-version-buena');
   await clip.getByRole('button', { name: 'Cambiar' }).click();
   await expect(page.getByRole('status').filter({ hasText: 'Poniendo el videoclip de «Going Under»' })).toBeVisible();
+  // Hasta que el nuevo esté puesto puede seguir viéndose «Con videoclip» por el de antes: se mira lo guardado.
+  await expect
+    .poll(() => db().prepare("SELECT v.youtube_id AS youtube_id FROM videos v JOIN downloads d ON d.track_id = v.track_id WHERE d.title = 'Going Under'").get(), { timeout: 15_000 })
+    .toEqual({ youtube_id: 'clip-version-buena' });
   await expect(list).toContainText('Con videoclip', { timeout: 15_000 });
-  expect(db().prepare("SELECT v.youtube_id FROM videos v JOIN downloads d ON d.track_id = v.track_id WHERE d.title = 'Going Under'").get()).toEqual({ youtube_id: 'clip-version-buena' });
   await list.getByRole('button', { name: 'Cambiar el videoclip de Going Under' }).click();
   await clip.getByRole('button', { name: 'Quitar el videoclip' }).click();
   await expect(list).toContainText('Sin videoclip');
