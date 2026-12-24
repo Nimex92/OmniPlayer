@@ -17,6 +17,8 @@ Android (Kotlin) con Android Auto sobre la misma API.
 - Panel de administración: invitaciones y cuentas, estado de la biblioteca y archivos con problemas, y subida de
   música por trozos (se coloca en `Artista/Álbum/` según sus etiquetas; nunca sobrescribe ni toca lo existente).
 - Guarda cada escucha (para «seguir por donde iba», historial y recomendaciones en fases siguientes).
+- **Perfil** (fase 6): cada uno cambia su nombre y su foto; las listas se pueden hacer públicas, salen en el perfil
+  de su dueño y los demás las escuchan y las guardan en su biblioteca. También se buscan personas y listas.
 
 ## Desarrollo
 
@@ -105,7 +107,8 @@ pierde la clave, el APK nuevo no podrá actualizar al instalado y habrá que des
 5. En casa también responde en `https://musica.home.arpa` (Traefik).
 
 Árbol de `DATA_DIR`: `db/omniplayer.db` (SQLite, WAL), `cache/transcodes/` (versiones AAC, máx. 20 GB),
-`cache/covers/` (miniaturas), `uploads/` (subidas a medias; se borran a los 7 días), `backups/`.
+`cache/covers/` (miniaturas), `uploads/` (subidas a medias; se borran a los 7 días), `avatars/` (fotos de perfil; entran en la copia de
+`DATA_DIR`), `backups/`.
 
 ### Copia de seguridad de la base de datos
 
