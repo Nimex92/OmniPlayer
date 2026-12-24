@@ -64,6 +64,17 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    /** El canal de dispositivos se abre con la app en primer plano (o mientras suena, lo avisa el servicio). */
+    override fun onStart() {
+        super.onStart()
+        (application as OmniApp).graph.devices.setForeground(true)
+    }
+
+    override fun onStop() {
+        (application as OmniApp).graph.devices.setForeground(false)
+        super.onStop()
+    }
+
     override fun onDestroy() {
         player?.release()
         player = null

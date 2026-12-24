@@ -14,7 +14,12 @@ import dev.nimex.omniplayer.playback.bearerClient
 import dev.nimex.omniplayer.playback.launchSyncWhenOnline
 import dev.nimex.omniplayer.session.SessionState
 import dev.nimex.omniplayer.ui.Messages
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import dev.nimex.omniplayer.devices.DeviceIdentity
+import dev.nimex.omniplayer.devices.DeviceLink
+import dev.nimex.omniplayer.devices.systemDeviceName
 import java.util.concurrent.atomic.AtomicBoolean
 import dev.nimex.omniplayer.api.OmniApi
 import dev.nimex.omniplayer.auto.CoverCache
@@ -51,6 +56,9 @@ private val Context.sessionDataStore by preferencesDataStore(
     corruptionHandler = SessionStore.corruptionHandler(),
 )
 
+/** Identidad de este móvil en el canal de dispositivos: archivo propio, por instalación (no se copia a otro móvil). */
+private val Context.deviceDataStore by preferencesDataStore(name = "device")
+
 /** Ajustes de descarga: archivo propio, no son datos de la cuenta. */
 private val Context.downloadSettingsDataStore by preferencesDataStore(name = "download_settings")
 
@@ -70,6 +78,7 @@ class AppGraph(context: Context, private val tokenCipher: TokenCipher = Keystore
      * por último se borra la base de datos.
      */
     private val logoutCleanups: List<suspend () -> Unit> = listOf(
+        { devices.reset() },
         { playReporter.reset() },
         { playbackSync.reset() },
         { likes.reset() },
@@ -171,6 +180,24 @@ class AppGraph(context: Context, private val tokenCipher: TokenCipher = Keystore
         PlaybackSync(api, db.playback(), connectivity, System::currentTimeMillis, active = ::hasAccount)
     }
 
+    /** Id y nombre de este móvil en el canal de dispositivos (no cambian al cerrar sesión). */
+    val deviceIdentity: DeviceIdentity by lazy {
+        DeviceIdentity(appContext.deviceDataStore) { systemDeviceName(appContext) }
+    }
+
+    /** Canal de dispositivos: abierto solo en primer plano o sonando, con red y sesión. */
+    val devices: DeviceLink by lazy {
+        DeviceLink(
+            http = httpClient,
+            baseUrl = { session.server() },
+            token = { session.token() },
+            identity = deviceIdentity,
+            connectivity = connectivity,
+            loggedIn = session.state.map { it is SessionState.LoggedIn }.stateIn(appScope, SharingStarted.Eagerly, false),
+            scope = appScope,
+        )
+    }
+
     /** Lo descargado, para las pantallas. */
     val offline: OfflineLibrary by lazy { RoomOfflineLibrary(db) }
 
@@ -223,6 +250,7 @@ class AppGraph(context: Context, private val tokenCipher: TokenCipher = Keystore
     /** Una vez por proceso: al tener red y sesión, manda los «me gusta» pendientes y vuelve a leerlos. */
     fun startAppSync() {
         if (!appSyncStarted.compareAndSet(false, true)) return
+        devices.start()
         appScope.launchSyncWhenOnline(
             ready = session.ready,
             online = connectivity.online,

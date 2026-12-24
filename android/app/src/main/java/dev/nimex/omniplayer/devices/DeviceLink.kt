@@ -1,0 +1,310 @@
+package dev.nimex.omniplayer.devices
+
+import dev.nimex.omniplayer.api.PlaybackState
+import dev.nimex.omniplayer.playback.Connectivity
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
+import okhttp3.HttpUrl
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.Response
+import okhttp3.WebSocket
+import okhttp3.WebSocketListener
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+
+enum class LinkStatus { OFF, CONNECTING, OPEN }
+
+/** El dispositivo que suena cuando no es este (este móvil hace de mando). */
+data class RemoteView(val deviceId: String, val name: String, val state: RemoteState?, val receivedAt: Long)
+
+data class DevicesState(
+    val status: LinkStatus = LinkStatus.OFF,
+    val selfId: String? = null,
+    val devices: List<DeviceInfo> = emptyList(),
+    val activeId: String? = null,
+    /** Esta conexión es la que suena en el activo. */
+    val here: Boolean = false,
+    val remote: RemoteView? = null,
+)
+
+/** Lo que usan los mandos y el selector de dispositivos. */
+interface RemoteLink {
+    val state: StateFlow<DevicesState>
+
+    /** Orden al que suena (si hay conexión abierta; si no, se pierde). */
+    fun send(command: Command)
+
+    /** Pasa la música a ese dispositivo. */
+    fun transfer(deviceId: String)
+
+    /** Cambia el nombre de este móvil; false si no vale (vacío o más de 60 caracteres). */
+    suspend fun rename(name: String): Boolean
+}
+
+/** Quien hace sonar las cosas en este móvil (el servicio de reproducción). Se le llama en el hilo principal. */
+interface DeviceExecutor {
+    fun run(command: RemoteCommand)
+    fun takeover(playback: PlaybackState?, play: Boolean)
+    fun restorePaused(playback: PlaybackState)
+    fun otherIsActive()
+}
+
+private const val DEVICES_PATH = "api/v1/devices/socket"
+private const val CLOSE_UNAUTHORIZED = 4401
+private const val CLOSE_FULL = 4008
+private const val CLOSE_NORMAL = 1000
+
+/**
+ * Conexión de la app con el canal de dispositivos. Solo está abierta si la app está en primer plano o sonando, y hay
+ * red y sesión ([shouldConnect]); al abrir manda `hello` (con el mismo `conn` siempre, para que una reconexión
+ * sustituya a la vieja sin cortar la música), contesta los `ping` y reconecta (1, 2, 5, 10 y 30 s; 30 s tras un 4008)
+ * si se corta o pasan 40 s sin oír nada. Con 4401 no vuelve a intentarlo con ese token.
+ */
+class DeviceLink(
+    http: OkHttpClient,
+    private val baseUrl: () -> HttpUrl?,
+    private val token: () -> String?,
+    private val identity: DeviceIdentity,
+    private val connectivity: Connectivity,
+    private val loggedIn: StateFlow<Boolean>,
+    private val scope: CoroutineScope,
+    private val clock: () -> Long = System::currentTimeMillis,
+    private val main: CoroutineDispatcher = Dispatchers.Main,
+) : RemoteLink {
+    private val http = http.newBuilder().pingInterval(20, TimeUnit.SECONDS).build()
+    private val _state = MutableStateFlow(DevicesState())
+    override val state: StateFlow<DevicesState> = _state.asStateFlow()
+
+    @Volatile var executor: DeviceExecutor? = null
+
+    private val foreground = MutableStateFlow(false)
+    private val playing = MutableStateFlow(false)
+
+    /** Tras cerrar sesión no se vuelve a conectar hasta que la sesión cae y vuelve. */
+    private val held = MutableStateFlow(false)
+    private val started = AtomicBoolean(false)
+
+    /** El socket, solo mientras está abierto (ya mandado el `hello`). */
+    @Volatile private var socket: WebSocket? = null
+
+    /** Token que el servidor rechazó con 4401: con él no se reintenta. */
+    @Volatile private var refusedToken: String? = null
+
+    @Volatile private var connection: Job? = null
+
+    /** Una vez: observa red, sesión, primer plano y «sonando». */
+    fun start() {
+        if (!started.compareAndSet(false, true)) return
+        scope.launch { loggedIn.collect { if (!it) held.value = false } }
+        scope.launch {
+            combine(foreground, playing, connectivity.online, loggedIn, held) { f, p, o, l, h ->
+                shouldConnect(f, p, o, l) && !h
+            }.distinctUntilChanged().collectLatest { want ->
+                if (!want) return@collectLatest
+                coroutineScope {
+                    val job = launch { connectLoop() }
+                    connection = job
+                    job.join()
+                }
+            }
+        }
+    }
+
+    fun setForeground(value: Boolean) {
+        foreground.value = value
+    }
+
+    fun setPlaying(value: Boolean) {
+        playing.value = value
+    }
+
+    /** Publica lo que suena aquí: solo si está abierto y este es el activo o está sonando (si no, se ignoraría). */
+    fun publish(state: DeviceState) {
+        if (activeHere() || state.playing) sendMessage(ClientMessage.State(state))
+    }
+
+    /** Posición cada [PROGRESS_EVERY_MS] mientras suena: solo cuenta si este es el activo. */
+    fun progress(positionMs: Long, playing: Boolean) {
+        if (activeHere()) sendMessage(ClientMessage.Progress(positionMs, playing))
+    }
+
+    /** Cierre de sesión: cierra la conexión, vacía el estado y no vuelve a conectar hasta la próxima sesión. */
+    suspend fun reset() {
+        held.value = loggedIn.value
+        refusedToken = null
+        socket?.close(CLOSE_NORMAL, null)
+        connection?.cancelAndJoin()
+        _state.value = DevicesState()
+    }
+
+    override fun send(command: Command) {
+        sendMessage(ClientMessage.SendCommand(command))
+    }
+
+    override fun transfer(deviceId: String) {
+        sendMessage(ClientMessage.Transfer(deviceId))
+    }
+
+    override suspend fun rename(name: String): Boolean {
+        val info = identity.rename(name) ?: return false
+        sendMessage(ClientMessage.Rename(info.name))
+        return true
+    }
+
+    private fun activeHere(): Boolean {
+        val s = _state.value
+        return s.activeId != null && s.activeId == s.selfId && s.here
+    }
+
+    private fun sendMessage(m: ClientMessage): Boolean = socket?.send(DeviceJson.encode(m)) ?: false
+
+    // --- conexión ---
+
+    private sealed interface Event {
+        data object Opened : Event
+        data class Text(val text: String) : Event
+        data class Closed(val code: Int?) : Event
+    }
+
+    private suspend fun connectLoop() {
+        var attempt = 0
+        try {
+            while (true) {
+                val tok = token()
+                val url = baseUrl()?.let(::socketUrl)
+                if (tok != null && tok == refusedToken) awaitCancellation()
+                val code = if (tok == null || url == null) null else connectOnce(url, tok) { attempt = 0 }
+                _state.value = DevicesState()
+                when (code) {
+                    CLOSE_UNAUTHORIZED -> {
+                        refusedToken = tok
+                        awaitCancellation()
+                    }
+                    CLOSE_FULL -> delay(FULL_WAIT_MS)
+                    else -> delay(backoffMs(attempt++))
+                }
+            }
+        } finally {
+            _state.value = DevicesState()
+        }
+    }
+
+    /** Una conexión, de principio a fin. Devuelve el código de cierre (`null` si falla o se queda muda). */
+    private suspend fun connectOnce(url: HttpUrl, tok: String, onOpen: () -> Unit): Int? {
+        _state.value = DevicesState(status = LinkStatus.CONNECTING)
+        val events = Channel<Event>(Channel.UNLIMITED)
+        val request = Request.Builder().url(url).header("Authorization", "Bearer $tok").build()
+        val ws = http.newWebSocket(request, object : WebSocketListener() {
+            override fun onOpen(webSocket: WebSocket, response: Response) {
+                events.trySend(Event.Opened)
+            }
+
+            override fun onMessage(webSocket: WebSocket, text: String) {
+                events.trySend(Event.Text(text))
+            }
+
+            override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+                webSocket.close(CLOSE_NORMAL, null)
+                events.trySend(Event.Closed(code))
+            }
+
+            override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
+                events.trySend(Event.Closed(code))
+            }
+
+            override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
+                events.trySend(Event.Closed(null))
+            }
+        })
+        try {
+            while (true) {
+                val event = withTimeoutOrNull(DEAD_AFTER_MS) { events.receive() }
+                if (event == null) {
+                    // Muda: el servidor ya no está (o la red se fue sin avisar); no se espera al cierre ordenado.
+                    ws.cancel()
+                    return null
+                }
+                when (event) {
+                    Event.Opened -> {
+                        onOpen()
+                        val info = identity.info()
+                        _state.value = DevicesState(status = LinkStatus.OPEN, selfId = info.id)
+                        // `conn` fijo por instalación (el id del dispositivo): al reconectar, sustituye a la vieja.
+                        ws.send(DeviceJson.encode(ClientMessage.Hello(info, conn = info.id)))
+                        socket = ws
+                    }
+                    is Event.Text -> DeviceJson.decode(event.text)?.let { handle(ws, it) }
+                    is Event.Closed -> return event.code
+                }
+            }
+        } finally {
+            socket = null
+            ws.close(CLOSE_NORMAL, null)
+        }
+    }
+
+    private fun handle(ws: WebSocket, msg: ServerMessage) {
+        when (msg) {
+            ServerMessage.Ping -> ws.send(DeviceJson.encode(ClientMessage.Pong))
+            is ServerMessage.Devices -> onDevices(msg)
+            is ServerMessage.State -> _state.update { s ->
+                val r = s.remote
+                if (r != null && r.deviceId == msg.deviceId) s.copy(remote = r.copy(state = msg.state, receivedAt = clock())) else s
+            }
+            is ServerMessage.RunCommand -> if (_state.value.remote == null) onMain { run(msg.command) }
+            is ServerMessage.Takeover -> {
+                _state.update { it.copy(remote = null) }
+                onMain { takeover(msg.playback, msg.play) }
+            }
+            is ServerMessage.Ended -> {
+                _state.update { it.copy(remote = null) }
+                msg.playback?.let { pb -> onMain { restorePaused(pb) } }
+            }
+            is ServerMessage.Error -> Unit
+        }
+    }
+
+    /** Hay un activo y no es esta conexión: este móvil pasa a mando y, si sonaba, se calla. */
+    private fun onDevices(msg: ServerMessage.Devices) {
+        val prev = _state.value
+        val activeId = msg.activeId
+        val controller = activeId != null && !(activeId == prev.selfId && msg.here)
+        val remote = if (controller) {
+            val name = msg.devices.firstOrNull { it.id == activeId }?.name ?: ""
+            val old = prev.remote?.takeIf { it.deviceId == activeId }
+            RemoteView(activeId!!, name, old?.state, old?.receivedAt ?: clock())
+        } else {
+            null
+        }
+        _state.value = prev.copy(devices = msg.devices, activeId = activeId, here = msg.here, remote = remote)
+        if (controller) onMain { otherIsActive() }
+    }
+
+    private fun onMain(block: DeviceExecutor.() -> Unit) {
+        val ex = executor ?: return
+        scope.launch(main) { ex.block() }
+    }
+
+    private fun socketUrl(base: HttpUrl): HttpUrl {
+        val b = base.newBuilder()
+        for (part in DEVICES_PATH.split('/')) b.addPathSegment(part)
+        return b.build()
+    }
+}
