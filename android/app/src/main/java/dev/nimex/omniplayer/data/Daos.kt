@@ -1,0 +1,119 @@
+package dev.nimex.omniplayer.data
+
+import androidx.room.Dao
+import androidx.room.Insert
+import androidx.room.OnConflictStrategy
+import androidx.room.Query
+import androidx.room.Transaction
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
+
+@Dao
+abstract class CollectionDao {
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    abstract suspend fun upsert(collection: CollectionEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    protected abstract suspend fun insertTracks(rows: List<CollectionTrackEntity>)
+
+    @Query("DELETE FROM collection_tracks WHERE collectionKey = :key")
+    protected abstract suspend fun deleteTracks(key: String)
+
+    @Query("DELETE FROM collections WHERE `key` = :key")
+    protected abstract suspend fun deleteCollection(key: String)
+
+    /** Sustituye las canciones de la colección, conservando el orden de `ids`. */
+    @Transaction
+    open suspend fun replaceTracks(key: String, ids: List<String>) {
+        deleteTracks(key)
+        insertTracks(ids.distinct().mapIndexed { i, id -> CollectionTrackEntity(key, id, i) })
+    }
+
+    /** Borra la colección y sus canciones. */
+    @Transaction
+    open suspend fun delete(key: String) {
+        deleteTracks(key)
+        deleteCollection(key)
+    }
+
+    @Query("SELECT * FROM collections ORDER BY addedAt")
+    abstract fun all(): Flow<List<CollectionEntity>>
+
+    @Query("SELECT COUNT(*) > 0 FROM collections WHERE `key` = :key")
+    abstract fun isMarked(key: String): Flow<Boolean>
+}
+
+@Dao
+interface FileDao {
+    /** Todas las canciones que alguna colección pide, sin repetir. */
+    @Query("SELECT DISTINCT trackId FROM collection_tracks")
+    suspend fun neededTrackIds(): List<String>
+
+    /** Archivos descargados que ninguna colección pide ya. */
+    @Query(
+        "SELECT * FROM files WHERE state = 'done' " +
+            "AND trackId NOT IN (SELECT trackId FROM collection_tracks)",
+    )
+    suspend fun orphans(): List<FileEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(file: FileEntity)
+
+    @Query("SELECT * FROM files WHERE trackId = :id")
+    suspend fun byTrack(id: String): FileEntity?
+
+    @Query("SELECT trackId FROM files WHERE state = 'done'")
+    fun doneIdList(): Flow<List<String>>
+
+    fun doneIds(): Flow<Set<String>> = doneIdList().map { it.toSet() }
+
+    @Query("SELECT COALESCE(SUM(bytes), 0) FROM files WHERE state = 'done'")
+    fun totalBytes(): Flow<Long>
+}
+
+@Dao
+interface PendingPlayDao {
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(play: PendingPlayEntity)
+
+    /** Escuchas aún no confirmadas por el servidor, de la más antigua a la más reciente. */
+    @Query("SELECT * FROM pending_plays WHERE serverId IS NULL ORDER BY startedAt")
+    suspend fun unsent(): List<PendingPlayEntity>
+
+    @Query("DELETE FROM pending_plays WHERE clientPlayId = :clientPlayId")
+    suspend fun delete(clientPlayId: String)
+}
+
+@Dao
+interface PlaybackDao {
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun save(snapshot: PlaybackSnapshotEntity)
+
+    @Query("SELECT * FROM playback_snapshot WHERE id = 0")
+    suspend fun load(): PlaybackSnapshotEntity?
+}
+
+@Dao
+abstract class TrackDao {
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    abstract suspend fun upsertAll(tracks: List<TrackEntity>)
+
+    @Query(
+        "SELECT * FROM tracks WHERE id IN (SELECT trackId FROM files WHERE state = 'done') " +
+            "ORDER BY artist, album, discNo, trackNo, title",
+    )
+    abstract fun downloadedTracks(): Flow<List<TrackEntity>>
+
+    @Query(
+        "SELECT * FROM tracks WHERE id IN (SELECT trackId FROM files WHERE state = 'done') " +
+            "AND searchKey LIKE :pattern ESCAPE '\\' ORDER BY artist, album, discNo, trackNo, title",
+    )
+    protected abstract suspend fun searchByKey(pattern: String): List<TrackEntity>
+
+    /** Busca en lo descargado por título, artista o álbum, sin distinguir acentos ni mayúsculas. */
+    suspend fun search(q: String): List<TrackEntity> {
+        val escaped = normalizeSearch(q.trim())
+            .replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+        return searchByKey("%$escaped%")
+    }
+}

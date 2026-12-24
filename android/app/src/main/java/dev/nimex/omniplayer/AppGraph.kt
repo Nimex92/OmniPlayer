@@ -3,6 +3,8 @@ package dev.nimex.omniplayer
 import android.content.Context
 import androidx.datastore.preferences.preferencesDataStore
 import dev.nimex.omniplayer.api.OmniApi
+import dev.nimex.omniplayer.data.OmniDatabase
+import dev.nimex.omniplayer.data.wipe
 import dev.nimex.omniplayer.session.KeystoreTokenCipher
 import dev.nimex.omniplayer.session.SessionRepository
 import dev.nimex.omniplayer.session.SessionStore
@@ -15,11 +17,14 @@ private val Context.sessionDataStore by preferencesDataStore(name = "session")
 class AppGraph(context: Context) {
     private val appContext = context.applicationContext
 
+    /** Base de datos local (descargas, escuchas pendientes y cola). */
+    val db: OmniDatabase by lazy { OmniDatabase.create(appContext) }
+
     /**
      * Limpieza local al cerrar sesión, en orden. Las siguientes tareas añaden aquí
-     * la base de datos (Tarea 5) y los archivos descargados (Tarea 7).
+     * los archivos descargados (Tarea 7).
      */
-    private val logoutCleanups: List<suspend () -> Unit> = listOf()
+    private val logoutCleanups: List<suspend () -> Unit> = listOf({ db.wipe() })
 
     val session: SessionRepository by lazy {
         SessionRepository(
