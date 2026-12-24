@@ -54,6 +54,12 @@ describe('buscar fuera de la biblioteca', () => {
     expect(tracks[0]).toMatchObject({ deezerId: 9401, artist: 'Evanescence', album: 'Fallen', durationMs: 236000, trackId: null });
   });
 
+  it('pide a Deezer hasta 100 canciones (no solo la primera página)', async () => {
+    const found = await search('relleno');
+    expect(found).toHaveLength(100);
+    expect(found[99]!.title).toBe('Relleno 100');
+  });
+
   it('una búsqueda vacía o de una letra no se manda a Deezer', async () => {
     await call(user.token, '/discover/search?q=e', {}, 400);
     await call(user.token, '/discover/search?q=%20%20', {}, 400);

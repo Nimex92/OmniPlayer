@@ -105,7 +105,7 @@ export function discoverRoutes(db: DatabaseSync, auth: Auth, now: () => number, 
     return c.json({ artist: { deezerId: artist.id, name: artist.name, fans: artist.nb_fan ?? 0 }, tracks: top.map((t) => toExternal(t, owned)) });
   });
 
-  /** Canciones de Deezer que no tienes, para el buscador. Lo que escribes va a Deezer (solo eso). */
+  /** Canciones de Deezer que no tienes, para el buscador (hasta 100). Lo que escribes va a Deezer (solo eso). */
   r.get('/discover/search', async (c) => {
     const q = (c.req.query('q') ?? '').trim();
     if (q.length < 2 || q.length > 100) throw new HttpError(400, 'Escribe entre 2 y 100 letras.');

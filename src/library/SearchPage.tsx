@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { Play } from 'lucide-react';
 import { useRecentlyAdded, useSearch, tracksOfAlbums } from './queries.ts';
@@ -38,12 +39,16 @@ function ScopeChips() {
   );
 }
 
+/** Cuántas de fuera se enseñan de golpe con «Fuera de tu biblioteca» (y cuántas más con cada «Mostrar más»). */
+const PAGE = 25;
+
 /**
  * Canciones de Deezer que no tienes. Con todo a la vista, 10 al final y nada si Deezer falla o no hay; con solo lo de
- * fuera (`only`), hasta 25 y un aviso si no hay.
+ * fuera (`only`), de 25 en 25 con «Mostrar más» y un aviso si no hay.
  */
 function OutsideResults({ q, only = false }: { q: string; only?: boolean }) {
   const r = useExternalSearch(q);
+  const [shown, setShown] = useState(PAGE);
   const admin = useSession().user?.role === 'admin';
   useStopPreviewOnLeave();
   if (!r.data?.length) {
@@ -55,7 +60,16 @@ function OutsideResults({ q, only = false }: { q: string; only?: boolean }) {
     <div>
       <h2 className="text-2xl font-bold">Fuera de tu biblioteca</h2>
       <p className="mt-1 mb-3 text-sm text-haze">{admin ? 'Dale al play y se descarga a tu biblioteca.' : 'Escucha 30 segundos de cada una.'}</p>
-      <ExternalTrackList label="Canciones fuera de tu biblioteca" tracks={r.data.slice(0, only ? 25 : 10)} showArtist />
+      <ExternalTrackList label="Canciones fuera de tu biblioteca" tracks={r.data.slice(0, only ? shown : 10)} showArtist />
+      {only && r.data.length > shown && (
+        <button
+          type="button"
+          onClick={() => setShown((n) => n + PAGE)}
+          className="mt-4 rounded-full border border-fog/30 px-4 py-1.5 text-sm font-semibold transition-colors hover:border-fog hover:bg-fog/5"
+        >
+          Mostrar más
+        </button>
+      )}
     </div>
   );
 }
@@ -117,7 +131,7 @@ export function SearchPage() {
           </Shelf>
         </div>
       )}
-      {q && scope === 'outside' && <OutsideResults q={q} only />}
+      {q && scope === 'outside' && <OutsideResults key={q} q={q} only />}
       {q && lib && empty && <p className="mt-4 mb-8 text-haze">No hay nada con «{q}» en la biblioteca.</p>}
       {q && lib && r.data && !empty && (
         <div className="flex flex-col gap-8">

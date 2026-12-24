@@ -74,11 +74,26 @@ export function fakeDeezer(base = 'http://deezer.test'): FakeDeezer {
     }
     if (path === '/search/track') {
       const want = (q.get('q') ?? '').toLowerCase();
+      // Como Deezer: 25 si no se dice otra cosa.
+      const limit = Number(q.get('limit') ?? 25);
+      // «relleno»: 150 canciones de mentira, para ver que se pide y se enseña más de una página.
+      if (want === 'relleno') {
+        const fill = Array.from({ length: 150 }, (_, i) => ({
+          id: 80000 + i,
+          title: `Relleno ${i + 1}`,
+          duration: 200,
+          preview: `${base}/preview/${80000 + i}.mp3?hdnea=exp=1`,
+          artist: { id: 990, name: 'Banda Relleno' },
+          album: { id: 80000, title: 'Relleno', cover_medium: `${base}/img/album-80000.jpg` },
+        }));
+        return { data: fill.slice(0, limit) };
+      }
       return {
         data: Object.keys(TRACKS)
           .map(Number)
           .filter((id) => `${TRACKS[id]!.title} ${ARTISTS[TRACKS[id]!.artist]!.name}`.toLowerCase().includes(want))
-          .map(trackJson),
+          .map(trackJson)
+          .slice(0, limit),
       };
     }
     if ((m = /^\/artist\/(\d+)\/related$/.exec(path))) return { data: (ARTISTS[+m[1]!]?.related ?? []).map(artistJson) };

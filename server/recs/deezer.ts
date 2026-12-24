@@ -143,7 +143,7 @@ export function makeDeezer(db: DatabaseSync, opts: DeezerOptions): Deezer {
     related: async (id) => (await get<{ data: DzArtist[] }>(relatedPath(id))).data,
     top: async (id) => (await get<{ data: DzTrack[] }>(`/artist/${id}/top?limit=10`)).data,
     track: (id, fresh = false) => get<DzTrack>(`/track/${id}`, fresh),
-    searchTracks: async (q) => ((await request(`${base}/search/track?q=${encodeURIComponent(q)}&limit=40`)) as { data: DzTrack[] }).data,
+    searchTracks: async (q) => ((await request(`${base}/search/track?q=${encodeURIComponent(q)}&limit=100`)) as { data: DzTrack[] }).data,
 
     relatedKeys(key) {
       const row = db.prepare('SELECT deezer_id FROM deezer_artists WHERE name_key = ?').get(key) as { deezer_id: number | null } | undefined;

@@ -63,6 +63,24 @@ test('buscador: pastillas para ver todo, solo tu biblioteca o solo lo de fuera (
   await expect(outside).toContainText('Bring Me to Life');
 });
 
+test('buscador: lo de fuera enseña 25 y «Mostrar más» va enseñando el resto', async ({ page }) => {
+  await login(page);
+  await page.goto('/buscar?q=relleno');
+  const main = page.getByRole('main');
+  const outside = main.getByRole('list', { name: 'Canciones fuera de tu biblioteca' });
+  await expect(outside.getByRole('listitem')).toHaveCount(10); // con «Todo», solo un adelanto
+  await main.getByRole('radiogroup', { name: 'Mostrar' }).getByText('Fuera de tu biblioteca', { exact: true }).click();
+  await expect(outside.getByRole('listitem')).toHaveCount(25);
+  const more = main.getByRole('button', { name: 'Mostrar más' });
+  for (const n of [50, 75, 100]) {
+    await more.click();
+    await expect(outside.getByRole('listitem')).toHaveCount(n);
+  }
+  await expect(more).toHaveCount(0);
+  await expect(outside).toContainText('Relleno 100');
+  await main.getByRole('radiogroup', { name: 'Mostrar' }).getByText('Todo', { exact: true }).click();
+});
+
 test('admin: en el buscador, el play de una de fuera la descarga, suena y queda en la biblioteca; luego se borra', async ({ page }) => {
   await login(page);
   await page.goto('/buscar?q=going%20under');
