@@ -111,6 +111,11 @@ class FakeOmniServer : Dispatcher() {
                         .joinToString(",")
                 }]}}""",
             )
+            path == "/me/profile" -> json(
+                """{"profile":{"id":"u1","name":"Lucía","email":"lucia@example.com","avatarVersion":null,
+                   "publicPlaylistCount":0,"playsThisMonth":0}}""",
+            )
+            path == "/me/saved-playlists" -> json("""{"items":[]}""")
             path == "/me/playback" && method == "GET" -> json("""{"playback":null}""")
             path == "/me/playback" -> MockResponse().setResponseCode(204)
             path == "/plays" -> json("""{"id":1}""")
@@ -144,7 +149,14 @@ class FakeOmniServer : Dispatcher() {
             path == "/search" -> {
                 val q = url.queryParameter("q").orEmpty().lowercase()
                 val ts = tracks.filter { it.title.lowercase().contains(q) }
-                json("""{"artists":[],"albums":[],"tracks":${tracksJson(ts)}}""")
+                val people = if ("ana".contains(q) && q.isNotEmpty()) """[{"id":"u2","name":"Ana","avatarVersion":null}]""" else "[]"
+                val lists = if ("ruta".contains(q) && q.isNotEmpty()) {
+                    """[{"id":"pl9","name":"Ruta del Cantábrico","trackCount":2,"durationMs":400000,"coverTrackIds":["t5"],
+                       "createdAt":1,"updatedAt":1,"isPublic":true,"owner":{"id":"u2","name":"Ana"}}]"""
+                } else {
+                    "[]"
+                }
+                json("""{"artists":[],"albums":[],"tracks":${tracksJson(ts)},"people":$people,"playlists":$lists}""")
             }
             else -> notFound()
         }

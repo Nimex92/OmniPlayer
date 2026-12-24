@@ -5,7 +5,9 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
@@ -61,6 +63,10 @@ fun OmniNavHost(
     val back: () -> Unit = { nav.popBackStack() }
     val openAlbum: (String) -> Unit = { nav.navigate(Routes.album(it)) }
     val openArtist: (String) -> Unit = { nav.navigate(Routes.artist(it)) }
+    val account by LocalDeps.current.account.collectAsStateWithLifecycle()
+    val openUser: (String) -> Unit = { id ->
+        nav.navigate(if (id == account?.id) Routes.PROFILE else Routes.user(id))
+    }
     NavHost(nav, startDestination = Routes.HOME, modifier = Modifier.fillMaxSize().padding(padding)) {
         composable(Routes.HOME) {
             HomeScreen(
@@ -72,7 +78,12 @@ fun OmniNavHost(
                 onOpenProfile = { nav.navigate(Routes.PROFILE) },
             )
         }
-        composable(Routes.SEARCH) { SearchScreen(onOpenAlbum = openAlbum, onOpenArtist = openArtist) }
+        composable(Routes.SEARCH) { SearchScreen(
+                onOpenAlbum = openAlbum,
+                onOpenArtist = openArtist,
+                onOpenUser = openUser,
+                onOpenPlaylist = { nav.navigate(Routes.playlist(it)) },
+            ) }
         composable(Routes.LIBRARY) {
             LibraryScreen(
                 onOpenLikes = { nav.navigate(Routes.LIKES) },

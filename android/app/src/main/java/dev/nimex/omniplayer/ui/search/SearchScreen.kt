@@ -1,6 +1,14 @@
 package dev.nimex.omniplayer.ui.search
 
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.items
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -23,6 +31,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import dev.nimex.omniplayer.ui.LocalDeps
 import dev.nimex.omniplayer.ui.components.ArtistCard
+import dev.nimex.omniplayer.ui.components.Avatar
+import dev.nimex.omniplayer.ui.components.Cover
 import dev.nimex.omniplayer.ui.components.CoverCard
 import dev.nimex.omniplayer.ui.components.ErrorBox
 import dev.nimex.omniplayer.ui.components.Loading
@@ -34,7 +44,12 @@ import dev.nimex.omniplayer.ui.components.shelf
 import dev.nimex.omniplayer.ui.theme.OmniColors
 
 @Composable
-fun SearchScreen(onOpenAlbum: (String) -> Unit, onOpenArtist: (String) -> Unit) {
+fun SearchScreen(
+    onOpenAlbum: (String) -> Unit,
+    onOpenArtist: (String) -> Unit,
+    onOpenUser: (String) -> Unit,
+    onOpenPlaylist: (String) -> Unit,
+) {
     val deps = LocalDeps.current
     val vm: SearchViewModel = viewModel { SearchViewModel(deps.api, deps.connectivity, deps.offline) }
     val s by vm.state.collectAsStateWithLifecycle()
@@ -42,6 +57,8 @@ fun SearchScreen(onOpenAlbum: (String) -> Unit, onOpenArtist: (String) -> Unit) 
     val done by deps.offline.doneIds.collectAsStateWithLifecycle(emptySet())
     val now by deps.player.nowPlaying.collectAsStateWithLifecycle()
     val tracks = s.result.tracks
+    val people = s.result.people
+    val lists = s.result.playlists
 
     LazyColumn(Modifier.fillMaxSize()) {
         item(key = "titulo") {
@@ -72,9 +89,20 @@ fun SearchScreen(onOpenAlbum: (String) -> Unit, onOpenArtist: (String) -> Unit) 
         if (s.searching) item(key = "cargando") { Loading() }
         s.error?.let { item(key = "error") { ErrorBox(it) } }
         if (!s.searching && s.query.isNotBlank() && s.error == null && s.result.artists.isEmpty() &&
-            s.result.albums.isEmpty() && tracks.isEmpty()
+            s.result.albums.isEmpty() && tracks.isEmpty() && people.isEmpty() && lists.isEmpty()
         ) {
             item(key = "vacio") { ErrorBox("No hay resultados para «${s.query.trim()}».") }
+        }
+        if (people.isNotEmpty()) item(key = "personas") { SectionTitle("Personas") }
+        items(people, key = { "u-${it.id}" }) { p ->
+            val photo = p.avatarVersion?.let { v -> deps.avatarUrl(p.id, v) }
+            ResultRow(p.name, "Perfil", onClick = { onOpenUser(p.id) }) { Avatar(p.name, photo, 48.dp) }
+        }
+        if (lists.isNotEmpty()) item(key = "listas") { SectionTitle("Listas") }
+        items(lists, key = { "l-${it.id}" }) { l ->
+            ResultRow(l.name, l.owner?.name?.let { "de $it" } ?: "Lista", onClick = { onOpenPlaylist(l.id) }) {
+                Cover(l.coverTrackIds.firstOrNull(), Modifier.size(48.dp), RoundedCornerShape(6.dp))
+            }
         }
         shelf("Artistas", s.result.artists) { _, a -> ArtistCard(a.name, a.coverTrackId, onClick = { onOpenArtist(a.id) }) }
         shelf("Álbumes", s.result.albums) { _, a ->
@@ -93,5 +121,23 @@ fun SearchScreen(onOpenAlbum: (String) -> Unit, onOpenArtist: (String) -> Unit) 
             )
         }
         item(key = "fin") { Spacer(Modifier.padding(12.dp)) }
+    }
+}
+
+@Composable
+private fun ResultRow(title: String, subtitle: String, onClick: () -> Unit, leading: @Composable () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        leading()
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                title, color = OmniColors.Fog, style = MaterialTheme.typography.bodyLarge, maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(subtitle, color = OmniColors.Haze, style = MaterialTheme.typography.bodySmall, maxLines = 1)
+        }
     }
 }

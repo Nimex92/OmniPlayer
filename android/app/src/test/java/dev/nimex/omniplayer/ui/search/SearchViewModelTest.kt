@@ -3,6 +3,10 @@ package dev.nimex.omniplayer.ui.search
 import android.content.Context
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
+import dev.nimex.omniplayer.api.Person
+import dev.nimex.omniplayer.api.Playlist
+import dev.nimex.omniplayer.api.PlaylistOwner
+import dev.nimex.omniplayer.api.SearchResult
 import dev.nimex.omniplayer.data.CollectionEntity
 import dev.nimex.omniplayer.data.FileEntity
 import dev.nimex.omniplayer.data.OmniDatabase
@@ -74,6 +78,31 @@ class SearchViewModelTest {
         advanceUntilIdle()
         assertEquals(listOf("search:sol"), api.calls)
         assertEquals(listOf("s1"), vm.state.value.result.tracks.map { it.id })
+    }
+
+    @Test
+    fun conRedConservaPersonasYListas() = runTest(main.dispatcher) {
+        api.searchResult = SearchResult(
+            tracks = listOf(api.searchResult.tracks.first()),
+            people = listOf(Person("u2", "Ana")),
+            playlists = listOf(Playlist("p9", "Ruta", 1, 1, emptyList(), 1, 1, owner = PlaylistOwner("u2", "Ana"), isPublic = true)),
+        )
+        val vm = SearchViewModel(api, FakeConnectivity(true), RoomOfflineLibrary(db))
+        vm.setQuery("ana")
+        advanceUntilIdle()
+        assertEquals(listOf("u2"), vm.state.value.result.people.map { it.id })
+        assertEquals(listOf("p9"), vm.state.value.result.playlists.map { it.id })
+    }
+
+    @Test
+    fun sinRedNoHayPersonasNiListas() = runTest(main.dispatcher) {
+        api.searchResult = SearchResult(people = listOf(Person("u2", "Ana")))
+        val vm = SearchViewModel(api, FakeConnectivity(false), RoomOfflineLibrary(db))
+        vm.setQuery("cancion")
+        advanceUntilIdle()
+        assertTrue(vm.state.value.result.people.isEmpty())
+        assertTrue(vm.state.value.result.playlists.isEmpty())
+        assertTrue(api.calls.isEmpty())
     }
 
     @Test

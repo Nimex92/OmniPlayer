@@ -18,6 +18,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performScrollToNode
 import androidx.media3.common.Player
 import androidx.test.core.app.ApplicationProvider
@@ -30,6 +31,7 @@ import dev.nimex.omniplayer.api.Artist
 import dev.nimex.omniplayer.api.BecauseYouListen
 import dev.nimex.omniplayer.api.LibraryApi
 import dev.nimex.omniplayer.api.MyProfile
+import dev.nimex.omniplayer.api.Person
 import dev.nimex.omniplayer.api.Playlist
 import dev.nimex.omniplayer.api.PlaylistDetail
 import dev.nimex.omniplayer.api.PlaylistEntry
@@ -106,7 +108,11 @@ private class SampleLibrary : LibraryApi {
     override suspend fun artists() = names.keys.map(::artistOf)
     override suspend fun artist(id: String) = artistOf(id) to albums.filter { it.artistId == id }
     override suspend fun artistTop(id: String) = tracks.filter { it.artistId == id }
-    override suspend fun search(q: String) = SearchResult(tracks = tracks.filter { it.title.contains(q, true) })
+    override suspend fun search(q: String) = SearchResult(
+        tracks = tracks.filter { it.title.contains(q, true) },
+        people = listOf(Person("u2", "Ana", null)),
+        playlists = listOf(ajena),
+    )
     override suspend fun savedPlaylists(): List<Playlist> = listOf(ajena)
     override suspend fun setPlaylistPublic(id: String, isPublic: Boolean): Playlist = throw IOException("no usada")
     override suspend fun savePlaylist(id: String) = Unit
@@ -327,6 +333,24 @@ class ScreensTest {
         compose.onNodeWithText("de Ana").assertExists()
         compose.onAllNodes(hasText("Pública")).assertCountEquals(0)
         shot("lista-ajena")
+    }
+
+    @Test
+    fun buscarPersonasYListas() {
+        library.tracks.forEach { coverFile(it.id) }
+        compose.setContent { OmniTheme { OmniShell(deps(), userName = "Lucía Prieto") } }
+        waitFor("Tu mix")
+        compose.onNodeWithText("Buscar").performClick()
+        compose.onNode(androidx.compose.ui.test.hasSetTextAction()).performTextInput("ana")
+        // La búsqueda espera 300 ms de pausa al escribir: se adelanta el reloj del hilo principal.
+        org.robolectric.shadows.ShadowLooper.idleMainLooper(500, java.util.concurrent.TimeUnit.MILLISECONDS)
+        waitFor("Personas")
+        waitFor("Listas")
+        compose.onNodeWithText("Ana").assertExists()
+        compose.onNodeWithText("Perfil").assertExists()
+        compose.onNodeWithText("Ruta del Cantábrico").assertExists()
+        compose.onNodeWithText("de Ana").assertExists()
+        shot("buscar-personas")
     }
 
     @Test
