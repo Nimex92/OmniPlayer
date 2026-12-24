@@ -8,13 +8,25 @@ export class YtdlpError extends Error {}
 export interface Ytdlp {
   /** Los primeros resultados de YouTube para «artista - título». */
   search(query: string, n?: number): Promise<Candidate[]>;
-  /** Descarga el audio de un vídeo en `dir` (como `<id>.<ext>`) y devuelve la ruta del archivo. */
-  download(videoId: string, dir: string, onProgress?: (percent: number) => void): Promise<string>;
+  /**
+   * Descarga un vídeo de YouTube en `dir` (como `<name o id>.<ext>`) y devuelve la ruta del archivo. Formatos: `audio`
+   * (la canción: el mejor audio, M4A si hay), `video` (el clip: H.264 hasta 720p, sin sonido) y `clip-audio` (el audio
+   * del clip, solo para sincronizarlo).
+   */
+  download(videoId: string, dir: string, onProgress?: (percent: number) => void, opts?: { format?: DownloadFormat; name?: string }): Promise<string>;
   /** `yt-dlp -U`: YouTube lo rompe a menudo. */
   update(): Promise<void>;
 }
 
 const PROGRESS = /^descarga\s+([\d.]+)%/;
+
+export type DownloadFormat = 'audio' | 'video' | 'clip-audio';
+const FORMATS: Record<DownloadFormat, string> = {
+  audio: 'bestaudio[ext=m4a]/bestaudio',
+  // 136: H.264 720p sin sonido (lo reproduce el iPhone tal cual); si no lo hay, el mejor H.264 hasta 720p.
+  video: '136/bv*[height<=720][vcodec^=avc1][ext=mp4]',
+  'clip-audio': '140/bestaudio[ext=m4a]/bestaudio',
+};
 
 function exec(bin: string, args: string[], timeoutMs: number, onLine?: (line: string) => void): Promise<string[]> {
   return new Promise((resolve, reject) => {
@@ -63,18 +75,18 @@ export function makeYtdlp(opts: { bin: string; timeoutMs?: number }): Ytdlp {
       }
       return out;
     },
-    async download(videoId, dir, onProgress) {
+    async download(videoId, dir, onProgress, how = {}) {
       if (!/^[\w-]{1,64}$/.test(videoId) || videoId.startsWith('-')) throw new YtdlpError(`ID de vídeo no válido: ${videoId}`);
       const lines = await exec(
         bin,
         [
           ...common,
           '--no-playlist',
-          '-f', 'bestaudio[ext=m4a]/bestaudio',
+          '-f', FORMATS[how.format ?? 'audio'],
           '--no-simulate', '--progress', '--newline',
           '--progress-template', 'download:descarga %(progress._percent_str)s',
           '--print', 'after_move:filepath',
-          '-o', join(dir, '%(id)s.%(ext)s'),
+          '-o', join(dir, `${how.name ? how.name.replace(/[^\w-]/g, '_') : '%(id)s'}.%(ext)s`),
           '--', `https://www.youtube.com/watch?v=${videoId}`,
         ],
         timeoutMs,

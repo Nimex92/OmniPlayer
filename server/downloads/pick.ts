@@ -55,3 +55,35 @@ export function pickVideo(want: Wanted, candidates: Candidate[]): Candidate {
   if (ranked[0]!.s < 0) throw new Error(`De «${want.title}» de ${want.artist} solo he encontrado en YouTube versiones (directos, karaokes, remixes…), no la original.`);
   return ranked[0]!.c;
 }
+
+/** El videoclip suele durar más que la canción (intro, final): de −5 s a +90 s. */
+export const CLIP_MIN_DIFF = -5;
+export const CLIP_MAX_DIFF = 90;
+const CLIP_WORDS = ['official video', 'official music video', 'music video', 'videoclip', 'video oficial', 'videoclip oficial'];
+const NOT_CLIP = ['visualizer', 'lyric', 'lyrics', 'letra', 'letras', 'audio', 'official audio'];
+
+/**
+ * Hasta tres candidatos a videoclip, del más probable al menos. Que sea de verdad la misma grabación lo decide luego
+ * la comparación del sonido (sync.ts); aquí solo se descarta lo que claramente no es un clip.
+ */
+export function pickClips(want: Wanted, candidates: Candidate[]): Candidate[] {
+  const wantTitle = norm(want.title);
+  const artist = norm(want.artist).replace(/ /g, '');
+  return candidates
+    .filter((c) => c.durationSec !== null && c.durationSec - want.durationSec >= CLIP_MIN_DIFF && c.durationSec - want.durationSec <= CLIP_MAX_DIFF)
+    .map((c) => {
+      const title = norm(c.title);
+      const channel = norm(c.channel);
+      let s = title.includes(mainTitle(want.title)) ? 2 : -6;
+      if (CLIP_WORDS.some((w) => title.includes(w))) s += 3;
+      if (channel.replace(/ /g, '').includes(artist) || channel.includes('vevo')) s += 2;
+      if (NOT_CLIP.some((w) => has(title, w))) s -= 4;
+      // Un directo o una versión es otra grabación: ni «official video» ni el canal lo compensan.
+      for (const q of QUALIFIERS) if (has(title, q) !== has(wantTitle, q)) s -= 10;
+      return { c, s, d: Math.abs(c.durationSec! - want.durationSec) };
+    })
+    .filter((x) => x.s > 0)
+    .toSorted((a, b) => b.s - a.s || a.d - b.d)
+    .slice(0, 3)
+    .map((x) => x.c);
+}

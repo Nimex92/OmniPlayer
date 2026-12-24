@@ -38,6 +38,17 @@ describe('yt-dlp', () => {
     expect(seen).toEqual([12.5, 57, 100]);
   });
 
+  it('puede pedir otro formato y otro nombre (el vídeo del clip sin sonido)', async () => {
+    const { yt, dir, calls } = setup();
+    const file = await yt.download('clip-bring-me-to-life', dir, undefined, { format: 'video', name: 'video' });
+    expect(file).toBe(join(dir, 'video.mp4'));
+    const args = calls()[0]!;
+    expect(args[args.indexOf('-f') + 1]).toMatch(/^136\//);
+    const audio = await yt.download('clip-bring-me-to-life', dir, undefined, { format: 'clip-audio', name: 'clip' });
+    expect(audio).toBe(join(dir, 'clip.m4a'));
+    expect(calls()[1]![calls()[1]!.indexOf('-f') + 1]).toMatch(/^140\//);
+  });
+
   it('un ID raro se rechaza sin llamar a yt-dlp', async () => {
     const { yt, dir } = setup();
     await expect(yt.download('--exec=rm', dir)).rejects.toThrow(/no válido/);

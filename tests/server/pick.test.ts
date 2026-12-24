@@ -48,3 +48,25 @@ describe('elegir el vídeo de YouTube', () => {
     expect(() => pickVideo(want, [v('kar', 'Numb - Karaoke', 'Sing King', 187), v('live', 'Numb (Live)', 'Linkin Park', 188)])).toThrow(/solo he encontrado .*versiones/);
   });
 });
+
+describe('elegir el videoclip', async () => {
+  const { pickClips } = await import('../../server/downloads/pick.ts');
+  it('el clip oficial primero; letras, visualizer y directos fuera; duración de −5 a +90 s', () => {
+    const got = pickClips(want, [
+      v('lyric', 'Linkin Park - Numb (Lyrics)', 'Letras', 187),
+      v('visu', 'Numb (Official Visualizer)', 'Linkin Park', 187),
+      v('live', 'Numb (Live Official Video)', 'Linkin Park', 190),
+      v('largo', 'Numb (Official Video)', 'Linkin Park', 187 + 120),
+      v('corto', 'Numb (Official Video)', 'Linkin Park', 170),
+      v('clip', 'Linkin Park - Numb (Official Music Video)', 'Linkin Park', 208),
+      v('vevo', 'Numb', 'LinkinParkVEVO', 189),
+    ]);
+    expect(got.map((c) => c.id)).toEqual(['clip', 'vevo']);
+  });
+
+  it('como mucho tres candidatos; ninguno si no hay nada que valga', () => {
+    const many = Array.from({ length: 6 }, (_, i) => v(`c${i}`, 'Numb (Official Video)', 'Linkin Park', 190 + i));
+    expect(pickClips(want, many)).toHaveLength(3);
+    expect(pickClips(want, [v('x', 'Otra cosa', 'Nadie', 187)])).toEqual([]);
+  });
+});

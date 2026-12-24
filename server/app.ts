@@ -48,7 +48,7 @@ export function createApp(deps: AppDeps): Hono<AppEnv> {
   api.route('/', meRoutes(deps.db, auth, now));
   api.route('/', recsRoutes(deps.db, auth, now, deezer ?? undefined));
   api.route('/', discoverRoutes(deps.db, auth, now, deezer));
-  api.route('/', downloadRoutes(auth, downloader));
+  api.route('/', downloadRoutes(deps.db, deps.config, auth, downloader));
   api.route('/', uploadRoutes(deps.db, deps.config, auth, now));
   api.route('/', adminRoutes(deps.db, deps.config, auth, now, deps.scan ?? (() => scanLibrary(deps.db, deps.config))));
 

@@ -85,7 +85,8 @@ describe('descargar al darle al play', () => {
     const [a, b] = await Promise.all([start(9501), start(9501)]);
     expect(b.id).toBe(a.id);
     expect((await finished(a.id)).status).toBe('done');
-    expect(ytCalls().filter((c) => c.some((x) => x.includes('watch?v=')))).toHaveLength(1);
+    // Una sola descarga de la canción (los videoclips van aparte y después).
+    expect(ytCalls().filter((c) => c.some((x) => x.includes('watch?v=')) && c[c.indexOf('-f') + 1]!.startsWith('bestaudio'))).toHaveLength(1);
   });
 
   it('si no hay ningún vídeo con la duración buena, falla con el motivo y se puede reintentar', { timeout: 20_000 }, async () => {

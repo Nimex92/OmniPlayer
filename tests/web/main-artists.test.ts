@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { Track } from '../../src/api/types.ts';
 import { mainArtists } from '../../src/library/PlaylistCover.tsx';
 
-const t = (artist: string): Track => ({ id: artist, title: '', artist, album: '', albumId: '', artistId: '', trackNo: null, discNo: null, durationMs: null, codec: null, bitrate: null, hasCover: false });
+const t = (artist: string): Track => ({ id: artist, title: '', artist, album: '', albumId: '', artistId: '', trackNo: null, discNo: null, durationMs: null, codec: null, bitrate: null, hasCover: false, hasVideo: false, videoOffsetMs: null });
 
 describe('artistas principales de una lista', () => {
   it('sin colaboraciones ni grafías repetidas, como mucho tres', () => {

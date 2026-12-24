@@ -23,6 +23,7 @@ export interface TrackViewRow {
   codec: string | null;
   bitrate: number | null;
   has_cover: number;
+  video_offset_ms: number | null;
   artist_key: string;
   album_key: string;
 }
@@ -40,9 +41,11 @@ export const toTrack = (r: TrackViewRow): Track => ({
   codec: r.codec,
   bitrate: r.bitrate,
   hasCover: r.has_cover === 1,
+  hasVideo: r.video_offset_ms !== null && r.video_offset_ms !== undefined,
+  videoOffsetMs: r.video_offset_ms ?? null,
 });
 
-export const TRACK_COLS = 'id, title, artist, album_artist, album, track_no, disc_no, duration_ms, codec, bitrate, has_cover, artist_key, album_key';
+export const TRACK_COLS = 'id, title, artist, album_artist, album, track_no, disc_no, duration_ms, codec, bitrate, has_cover, video_offset_ms, artist_key, album_key';
 const TRACK_ORDER = 'COALESCE(disc_no, 1), COALESCE(track_no, 9999), lower(title)';
 
 /** Convierte lo que escribe el usuario en una consulta FTS5 segura: palabras con prefijo, todas obligatorias. */

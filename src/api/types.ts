@@ -39,6 +39,10 @@ export interface Track {
   codec: string | null;
   bitrate: number | null;
   hasCover: boolean;
+  /** Tiene videoclip (fase 4.5): `GET /tracks/{id}/video`, sin sonido. */
+  hasVideo: boolean;
+  /** Momento del clip = momento de la canción + este desfase. */
+  videoOffsetMs: number | null;
 }
 
 export interface Page<T> {
@@ -110,6 +114,7 @@ export interface ExternalTrack {
   /** La canción de tu biblioteca, si ya la tienes. */
   trackId: string | null;
 }
+export type VideoStatus = 'pending' | 'searching' | 'done' | 'none' | 'failed';
 export type DownloadStatus = 'queued' | 'searching' | 'downloading' | 'tagging' | 'done' | 'failed';
 export interface DownloadJob {
   id: string;
@@ -126,6 +131,8 @@ export interface DownloadJob {
   trackId: string | null;
   /** Ruta dentro de la música, solo si el archivo lo creó OmniPlayer (se puede borrar). */
   path: string | null;
+  /** El videoclip: buscándolo, hecho, sin clip que encaje o fallido. */
+  videoStatus: VideoStatus | null;
   userName: string | null;
   createdAt: number;
   finishedAt: number | null;

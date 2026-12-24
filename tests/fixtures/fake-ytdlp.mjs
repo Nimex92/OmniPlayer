@@ -7,6 +7,9 @@
 // FAKE_YTDLP_LOG: si existe, apunta cada llamada; FAKE_YTDLP_STATE: archivo de estado.
 // FAKE_YTDLP_BROKEN=1: toda descarga falla hasta «-U»; =siempre: falla aunque se actualice.
 // «Self Esteem» no está en YouTube (para probar «no encontrada»).
+// Videoclips: «… official video» da dos candidatos: «clip-otra-…» (otra grabación, para que la comparación del sonido
+// lo rechace) y «clip-…» (la misma grabación con 1,5 s de intro). «Going Under» no tiene clip.
+// El audio es un tono que se enciende y apaga de forma irregular según la canción (20 s), para poder sincronizar.
 import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 
@@ -26,11 +29,20 @@ const slug = (s) => s.toLowerCase().normalize('NFD').replace(/\p{M}/gu, '').repl
 const target = args[args.length - 1];
 
 if (target.startsWith('ytsearch')) {
-  const q = target.slice(target.indexOf(':') + 1);
+  let q = target.slice(target.indexOf(':') + 1);
+  const clips = q.endsWith(' official video');
+  if (clips) q = q.slice(0, -' official video'.length);
   const [artist, ...rest] = q.split(' - ');
   const title = rest.join(' - ');
   const d = DURATIONS[title.toLowerCase()];
   if (d === undefined) process.exit(0); // nada encontrado
+  if (clips) {
+    if (title.toLowerCase() === 'going under') process.exit(0);
+    const vevo = artist.replace(/ /g, '') + 'VEVO';
+    console.log(JSON.stringify({ id: 'clip-otra-' + slug(title), title: `${artist} - ${title} (Official Video)`, channel: artist, duration: d + 3 }));
+    console.log(JSON.stringify({ id: 'clip-' + slug(title), title: `${title} (Official Music Video)`, channel: vevo, duration: d + 10 }));
+    process.exit(0);
+  }
   const id = (title.toLowerCase() === 'roto' ? 'roto-' : 'yt-') + slug(title);
   const out = [
     { id: 'live-' + slug(title), title: `${artist} - ${title} (Live)`, channel: artist, duration: d + 2 },
@@ -52,9 +64,21 @@ if (broken === 'siempre' || ((id.startsWith('roto-') || broken === '1') && !fixe
   process.exit(1);
 }
 const tpl = args[args.indexOf('-o') + 1];
-const file = tpl.replace('%(id)s', id).replace('%(ext)s', 'm4a');
-let freq = 200;
-for (const ch of id) freq = (freq * 31 + ch.charCodeAt(0)) % 1500;
-execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', `sine=frequency=${300 + freq}:duration=2`, '-c:a', 'aac', '-b:a', '96k', file]);
+const format = args[args.indexOf('-f') + 1] ?? '';
+const video = format.startsWith('136');
+const file = tpl.replace('%(id)s', id).replace('%(ext)s', video ? 'mp4' : 'm4a');
+const base = id.replace(/^(clip-otra-|clip-|yt-|roto-|live-)/, '');
+let seed = 1;
+for (const ch of base) seed = (seed * 31 + ch.charCodeAt(0)) % 997;
+if (id.startsWith('clip-otra-') || id.startsWith('live-')) seed = (seed + 517) % 997; // otro ritmo, no solo otro tono
+const delay = id.startsWith('clip') ? 1500 : 0;
+if (video) {
+  execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc=size=320x180:rate=10:d=21.5', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-an', '-movflags', '+faststart', file]);
+} else {
+  const f = (k) => (0.5 + ((seed * k) % 100) / 60).toFixed(3);
+  const expr = `0.6*sin(2*PI*${300 + seed}*t)*gt(sin(2*PI*${f(7)}*t)+sin(2*PI*${f(13)}*t)+sin(2*PI*0.31*t),0.4)`;
+  const chain = [`aevalsrc='${expr}':s=44100:d=20`, ...(delay ? [`adelay=${delay}:all=1`] : [])].join(',');
+  execFileSync('ffmpeg', ['-v', 'error', '-y', '-filter_complex', chain, '-c:a', 'aac', '-b:a', '96k', file]);
+}
 for (const p of ['12.5%', '57.0%', '100.0%']) console.log(`descarga ${p}`);
 console.log(file);

@@ -57,7 +57,7 @@ components:
         coverTrackId: { type: [string, 'null'] }
     Track:
       type: object
-      required: [id, title, artist, album, albumId, artistId, trackNo, discNo, durationMs, codec, bitrate, hasCover]
+      required: [id, title, artist, album, albumId, artistId, trackNo, discNo, durationMs, codec, bitrate, hasCover, hasVideo, videoOffsetMs]
       properties:
         id: { type: string, description: MD5 del flujo de audio; estable aunque el archivo se mueva o se reetiquete. }
         title: { type: string }
@@ -71,6 +71,8 @@ components:
         codec: { type: [string, 'null'] }
         bitrate: { type: [integer, 'null'], description: kbps }
         hasCover: { type: boolean }
+        hasVideo: { type: boolean, description: 'Tiene videoclip (sin sonido) en /tracks/{id}/video.' }
+        videoOffsetMs: { type: [integer, 'null'], description: Momento del clip = momento de la canción + desfase. }
     Playlist:
       type: object
       required: [id, name, trackCount, durationMs, coverTrackIds, createdAt, updatedAt]
@@ -139,7 +141,7 @@ components:
         trackId: { type: [string, 'null'], description: La canción de tu biblioteca, si ya la tienes. }
     DownloadJob:
       type: object
-      required: [id, deezerTrackId, title, artist, album, status, progress, error, youtubeId, trackId, path, userName, createdAt, finishedAt]
+      required: [id, deezerTrackId, title, artist, album, status, progress, error, youtubeId, trackId, path, videoStatus, userName, createdAt, finishedAt]
       properties:
         id: { type: string }
         deezerTrackId: { type: integer }
@@ -152,6 +154,7 @@ components:
         youtubeId: { type: [string, 'null'] }
         trackId: { type: [string, 'null'], description: La canción de la biblioteca al terminar. }
         path: { type: [string, 'null'], description: Solo si el archivo lo creó OmniPlayer (se puede borrar). }
+        videoStatus: { type: [string, 'null'], enum: [pending, searching, done, none, failed, null] }
         userName: { type: [string, 'null'] }
         createdAt: { type: integer }
         finishedAt: { type: [integer, 'null'] }
@@ -657,6 +660,14 @@ paths:
       summary: Una canción de la biblioteca (para ponerla a sonar, por ejemplo recién descargada)
       responses:
         '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/Track' } } } }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /tracks/{id}/video:
+    parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+    get:
+      summary: Videoclip de la canción (MP4 H.264, sin sonido; admite Range)
+      responses:
+        '200': { description: MP4, content: { video/mp4: {} } }
+        '206': { description: Tramo pedido }
         '404': { $ref: '#/components/responses/NotFound' }
   /discover/search:
     get:
