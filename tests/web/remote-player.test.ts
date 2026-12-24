@@ -260,16 +260,68 @@ describe('el reproductor sabe si suena aquí o en otro dispositivo', () => {
     expect(statesSent().map((m) => m.state.playing)).toEqual([true]);
   });
 
-  it('lo pendiente de publicar sale antes de pasar a mando', () => {
+  it('al pasar a mando no sale nada pendiente: un «sonando» tardío volvería a reclamar ser el activo', () => {
     beActive();
     usePlayer.getState().playList(tres, 0);
+    usePlayer.getState().patch({ isPlaying: true });
     sent = [];
     usePlayer.getState().setVolume(0.4);
     expect(statesSent()).toEqual([]);
     beRemote();
-    expect(statesSent().at(-1)?.state).toMatchObject({ volume: 0.4 });
     vi.advanceTimersByTime(1000);
+    expect(statesSent()).toEqual([]);
+  });
+
+  it('si vuelve a ser el activo sin traspaso, pone lo que tenía en pausa y lo publica en pausa', () => {
+    beActive();
+    usePlayer.getState().playList(tres, 1);
+    usePlayer.getState().patch({ isPlaying: true, positionMs: 30_000 });
+    beRemote();
+    sent = [];
+    // El servidor recibió tarde su «sonando» y la vuelve a hacer activa; no llega ningún takeover.
+    receive({ type: 'devices', devices: [self(), otro], activeId: selfId(), here: true });
+    vi.advanceTimersByTime(1500);
+
+    const s = usePlayer.getState();
+    expect(s.remote).toBeNull();
+    expect(s.current?.id).toBe('t2');
+    expect(s.isPlaying).toBe(false);
+    expect(statesSent().at(-1)?.state).toMatchObject({ trackIds: ['t1', 't2', 't3'], index: 1, playing: false });
+    expect(statesSent().some((m) => m.state.playing)).toBe(false);
+  });
+
+  it('si llega el takeover, manda lo que trae y no lo que tenía antes', async () => {
+    beActive();
+    usePlayer.getState().playList([track('v1'), track('v2')], 0);
+    usePlayer.getState().patch({ isPlaying: true });
+    beRemote();
+    receive({ type: 'devices', devices: [self(), otro], activeId: selfId(), here: true });
+    receive({ type: 'takeover', playback: playback({ index: 2, positionMs: 5000 }), play: false });
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(usePlayer.getState().current?.id).toBe('t3');
+    expect(statesSent().at(-1)?.state).toMatchObject({ trackIds: ['t1', 't2', 't3'], index: 2 });
+  });
+
+  it('tras reconectar sin activo, la pestaña que suena lo publica enseguida y vuelve a ser el activo', () => {
+    usePlayer.getState().playList(tres, 0);
+    usePlayer.getState().patch({ isPlaying: true });
+    sent = [];
+    receive({ type: 'devices', devices: [self(), otro], activeId: null, here: false });
     expect(statesSent()).toHaveLength(1);
+    expect(statesSent()[0]?.state).toMatchObject({ trackIds: ['t1', 't2', 't3'], playing: true });
+  });
+
+  it('tras reconectar sin activo, una pestaña en pausa o de mando no reclama nada', () => {
+    usePlayer.getState().playList(tres, 0);
+    sent = [];
+    receive({ type: 'devices', devices: [self(), otro], activeId: null, here: false });
+    expect(statesSent()).toEqual([]);
+
+    beRemote();
+    receive({ type: 'state', deviceId: otro.id, state: remoteState({ playing: true }) });
+    sent = [];
+    receive({ type: 'devices', devices: [self(), otro], activeId: null, here: false });
+    expect(statesSent()).toEqual([]);
   });
 
   it('una orden next siendo el activo pasa de canción', () => {

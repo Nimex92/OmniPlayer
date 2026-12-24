@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import { create, type StoreApi, type UseBoundStore } from 'zustand';
 import { api } from '../api/client.ts';
+import type { Playback } from '../api/types.ts';
 import { PROGRESS_EVERY_MS, type ClientMessage, type DeliveredCommand, type DeviceInfo, type RemoteState, type ServerMessage } from '../api/devices.ts';
 import { useSession } from '../auth/useSession.ts';
 import { engine } from './audio.ts';
@@ -55,10 +56,15 @@ let ticker: ReturnType<typeof setInterval> | null = null;
 
 /** Mientras suena en otro, la barra avanza sola entre un estado y el siguiente. */
 function mirrorState(state: RemoteState): void {
-  mirror = { state, at: Date.now() };
   player().applyRemote(state);
+  mirror = { state, at: Date.now() };
   ticker ??= setInterval(() => {
-    if (mirror && player().remote) player().patch({ positionMs: positionNow(mirror.state, mirror.at, Date.now()) });
+    const p = player();
+    if (!mirror || !p.remote) return;
+    // Avanza desde lo que se ve: un salto hecho aquí que el que suena aún no ha confirmado no vuelve atrás.
+    const now = Date.now();
+    p.patch({ positionMs: positionNow({ ...mirror.state, positionMs: p.positionMs, playing: p.isPlaying }, mirror.at, now) });
+    mirror.at = now;
   }, TICK_MS);
 }
 
@@ -127,6 +133,42 @@ function watchPlayer(): void {
   usePlayer.subscribe(onPlayerChange);
 }
 
+// ── Volver a ser el activo sin traspaso ──────────────────────────────
+
+/** Lo que tarda como mucho el `takeover` de un traspaso detrás de su `devices`. */
+const REGAIN_GRACE_MS = 1000;
+/** Lo que sonaba aquí justo antes de pasar a mando. */
+let beforeRemote: Playback | null = null;
+let regainTimer: ReturnType<typeof setTimeout> | null = null;
+
+function forgetBeforeRemote(): void {
+  if (regainTimer) clearTimeout(regainTimer);
+  regainTimer = null;
+  beforeRemote = null;
+}
+
+function playbackOf(s: PlayerState): Playback | null {
+  const q = s.queue;
+  if (!q?.tracks.length) return null;
+  return { tracks: q.tracks, order: q.order, index: q.index, positionMs: s.positionMs, shuffle: q.shuffle, repeat: q.repeat, device: null, updatedAt: Date.now() };
+}
+
+/**
+ * Esta pestaña vuelve a ser la activa sin `takeover`: un «sonando» suyo llegó al servidor detrás del de otro, que ya
+ * se ha callado. Aquí ya no suena nada (al pasar a mando se vació), así que pone lo que tenía en pausa y lo publica en
+ * pausa: los mandos no deben enseñar un «sonando» que no suena.
+ */
+function regainWithoutTakeover(): void {
+  regainTimer = null;
+  const pb = beforeRemote;
+  beforeRemote = null;
+  if (!activeHere() || player().remote) return;
+  // Al cambiar la cola, `onPlayerChange` la publica (es la activa).
+  if (player().queue) publishNow();
+  else if (pb) restoreQuietly(pb);
+  else void reloadPlayback();
+}
+
 // ── Mensajes del servidor ────────────────────────────────────────────
 
 /** Ejecuta aquí una orden de un mando (solo llega a la conexión activa). */
@@ -165,14 +207,25 @@ export function handleServerMessage(msg: ServerMessage, sendFn: (m: ClientMessag
       const { selfId } = useDevices.getState();
       useDevices.setState({ devices: msg.devices, activeId: msg.activeId, here: msg.here });
       const activeId = msg.activeId;
-      // Mando: suena otro equipo, u otra pestaña de este. Si aquí sonaba algo, se calla (enterRemote para el audio).
-      if (activeId && !(activeId === selfId && msg.here)) {
-        // Lo que esta pestaña iba a publicar sale antes de pasar a mando (después ya no se publica nada).
-        if (publishTimer && !player().remote) publishNow();
+      const here = activeId === selfId && msg.here;
+      if (activeId && !here) {
+        // Mando: suena otro equipo, u otra pestaña de este. Si aquí sonaba algo, se calla (enterRemote para el audio).
+        // Lo pendiente de publicar no sale: el servidor ya tiene a otro, y un «sonando» de aquí volvería a reclamar.
+        if (publishTimer) clearTimeout(publishTimer);
+        publishTimer = null;
+        if (!player().remote) beforeRemote = playbackOf(player());
         const name = msg.devices.find((d) => d.id === activeId)?.name ?? '';
         player().enterRemote({ deviceId: activeId, name, otherTab: activeId === selfId });
       } else if (player().remote) {
         leaveMirror();
+        if (here) {
+          if (regainTimer) clearTimeout(regainTimer);
+          regainTimer = setTimeout(regainWithoutTakeover, REGAIN_GRACE_MS);
+        } else beforeRemote = null;
+      } else if (!activeId && player().isPlaying) {
+        // Al reconectar (o si el servidor se ha reiniciado) nadie es el activo: esta pestaña suena, así que lo dice ya
+        // y vuelve a serlo. Solo lo reclama la que suena de verdad; si fueran dos, gana la última y la otra se calla.
+        publishNow();
       }
       syncProgress();
       return;
@@ -184,12 +237,14 @@ export function handleServerMessage(msg: ServerMessage, sendFn: (m: ClientMessag
       if (!player().remote) run(msg.command);
       return;
     case 'takeover':
+      forgetBeforeRemote();
       leaveMirror();
       if (msg.playback) restoreQuietly(msg.playback);
       if (msg.play) engine.play();
       publishNow();
       return;
     case 'ended':
+      forgetBeforeRemote();
       leaveMirror();
       if (msg.playback) restoreQuietly(msg.playback);
       return;
@@ -201,6 +256,7 @@ export function handleServerMessage(msg: ServerMessage, sendFn: (m: ClientMessag
 
 /** Se ha cortado la conexión: sin canal no hay mando, y se mira lo guardado. */
 function onDisconnected(): void {
+  forgetBeforeRemote();
   useDevices.setState({ devices: [], activeId: null, here: false });
   syncProgress();
   if (!player().remote) return;
@@ -240,6 +296,7 @@ export function useDeviceLink(): void {
       wasOpen = false;
       setCommandSender(null);
       send = () => false;
+      forgetBeforeRemote();
       link.stop();
       useDevices.setState({ status: 'off', devices: [], activeId: null, here: false });
       if (player().remote) leaveMirror();
