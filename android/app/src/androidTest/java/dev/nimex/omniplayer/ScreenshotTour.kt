@@ -67,7 +67,7 @@ class ScreenshotTour {
     fun capturas() {
         compose.logIn(url)
         compose.waitForText("Tu mix")
-        compose.waitForText("Redescubre")
+        compose.waitForText("Escuchado hace poco")
         shot("inicio")
 
         compose.onNodeWithText("Luz de invierno").performClick()
