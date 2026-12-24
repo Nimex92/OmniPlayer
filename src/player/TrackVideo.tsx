@@ -4,6 +4,7 @@ import { engine } from './audio.ts';
 import { usePlayer } from './store.ts';
 import { useVideoSetting } from './videoSetting.ts';
 import { offsetAt } from '../api/videoSync.ts';
+import { Cover } from '../library/Cover.tsx';
 
 /** Desvío máximo entre el vídeo y la música antes de recolocarlo. */
 const MAX_DRIFT_S = 0.3;
@@ -13,17 +14,14 @@ const FADE = 'linear-gradient(to bottom, black 0%, transparent 100%)';
 /**
  * El videoclip de la canción (sin sonido) de fondo en la parte de arriba del reproductor en grande, a todo lo ancho y
  * difuminándose hacia abajo. Va sincronizado con el audio: momento del clip = momento de la canción + desfase de ese
- * tramo. Mientras no le toca (intro de la canción, o el clip ya acabó) no se ve y `onVisible(false)` devuelve la
- * portada. Solo existe con el reproductor en grande abierto, así que no gasta datos si no se ve.
+ * tramo. Mientras no le toca (intro de la canción, o el clip ya acabó) se ve la portada en su lugar, igual de fundida. Solo existe con el reproductor en grande abierto, así que no gasta datos si no se ve.
  */
-export function TrackVideo({ track, onVisible }: { track: Track; onVisible: (visible: boolean) => void }) {
+export function TrackVideo({ track }: { track: Track }) {
   const on = useVideoSetting((s) => s.on);
   const isPlaying = usePlayer((s) => s.isPlaying);
   const ref = useRef<HTMLVideoElement>(null);
   const [visible, setVisible] = useState(false);
   const show = on && track.hasVideo;
-
-  useEffect(() => onVisible(show && visible), [show, visible, onVisible]);
 
   useEffect(() => {
     setVisible(false);
@@ -57,7 +55,13 @@ export function TrackVideo({ track, onVisible }: { track: Track; onVisible: (vis
 
   if (!show) return null;
   return (
-    <div aria-hidden={!visible} className={`pointer-events-none absolute inset-0 transition-opacity duration-700 ${visible ? 'opacity-100' : 'opacity-0'}`}>
+    <div className="pointer-events-none absolute inset-0">
+      <div
+        className={`absolute inset-x-0 top-0 h-[68dvh] transition-opacity duration-700 md:h-dvh ${visible ? 'invisible opacity-0' : 'opacity-100'}`}
+        style={{ maskImage: FADE, WebkitMaskImage: FADE }}
+      >
+        <Cover trackId={track.hasCover ? track.id : null} alt={`Carátula de ${track.album}`} size={600} className="size-full aspect-auto!" />
+      </div>
       <video
         ref={ref}
         key={track.id}
@@ -67,14 +71,15 @@ export function TrackVideo({ track, onVisible }: { track: Track; onVisible: (vis
         playsInline
         preload="auto"
         disablePictureInPicture
-        className="absolute inset-x-0 top-0 h-[68dvh] w-full object-cover md:h-dvh"
+        aria-hidden={!visible}
+        className={`absolute inset-x-0 top-0 h-[68dvh] w-full object-cover transition-opacity duration-700 md:h-dvh ${visible ? 'opacity-100' : 'opacity-0'}`}
         style={{ maskImage: FADE, WebkitMaskImage: FADE }}
       />
-      {/* Que se lean la cabecera (arriba) y, en escritorio, los controles (a la derecha). */}
+      {/* Que se lean la cabecera (arriba) y los controles (en el centro). */}
       <div className="absolute inset-x-0 top-0 h-32 bg-gradient-to-b from-black/55 to-transparent" />
       <div
-        className="absolute inset-0 hidden md:block"
-        style={{ background: 'linear-gradient(to left, var(--color-ink) 0%, color-mix(in oklab, var(--color-ink) 88%, transparent) 38%, transparent 70%)' }}
+        className="absolute inset-x-0 top-0 h-dvh"
+        style={{ background: 'radial-gradient(ellipse 75% 40% at 50% 50%, color-mix(in oklab, var(--color-ink) 70%, transparent) 0%, transparent 100%)' }}
       />
     </div>
   );

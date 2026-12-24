@@ -84,6 +84,19 @@ test('admin: en un artista de fuera, el play descarga; se borra desde el «⋯»
   const mask = await clip.evaluate((v) => getComputedStyle(v).maskImage);
   expect(mask).toMatch(/^linear-gradient\(.*0%, .*100%\)$/);
   expect(mask.match(/%/g)).toHaveLength(2);
+  // Con clip, los controles van en el centro de la pantalla (en horizontal y en vertical), en escritorio y en móvil.
+  const centred = async () => {
+    // El bloque de controles: del título a la fila de botones.
+    const top = (await now.getByRole('heading', { name: 'Bring Me to Life' }).boundingBox())!;
+    const b = (await now.getByRole('button', { name: 'Pausar' }).boundingBox())!;
+    const vp = page.viewportSize()!;
+    expect(Math.abs(b.x + b.width / 2 - vp.width / 2)).toBeLessThanOrEqual(4);
+    expect(Math.abs((top.y + b.y + b.height) / 2 - vp.height / 2)).toBeLessThanOrEqual(vp.height * 0.03);
+  };
+  await centred();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await centred();
+  await page.setViewportSize({ width: 1280, height: 720 });
   // Apagado el ajuste, vuelve la portada y no se pide el vídeo.
   await now.getByRole('switch', { name: /Videoclips/ }).uncheck({ force: true });
   await expect(clip).toHaveCount(0);
