@@ -32,6 +32,8 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.guava.future
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -83,24 +85,26 @@ class PlaybackService : MediaLibraryService() {
             .setBitmapLoader(CacheBitmapLoader(bitmaps))
             .build()
 
+        // El servicio puede arrancar sin la app (play desde los auriculares): se carga la sesión guardada.
+        scope.launch { graph.session.restore() }
         scope.launch {
-            // El servicio puede arrancar sin la app (play desde los auriculares): se carga la sesión guardada.
-            graph.session.restore()
+            graph.session.ready.first { it }
             graph.session.state.collect { state ->
                 if (state is SessionState.LoggedOut && player.mediaItemCount > 0) {
-                    if (playOpen) closePlay(completed = false)
-                    player.stop()
+                    // Primero se vacía la cola: así nada de la cuenta anterior se vuelve a guardar al parar.
+                    playOpen = false
                     player.clearMediaItems()
+                    player.stop()
                 }
             }
         }
-        scope.launch {
-            graph.connectivity.online.collect { online ->
-                if (online) {
-                    graph.playReporter.flush()
-                    graph.playbackSync.syncPending()
-                }
-            }
+        scope.launchSyncWhenOnline(
+            ready = graph.session.ready,
+            online = graph.connectivity.online,
+            loggedIn = graph.session.state.map { it is SessionState.LoggedIn },
+        ) {
+            graph.playReporter.flush()
+            graph.playbackSync.syncPending()
         }
     }
 
@@ -126,6 +130,12 @@ class PlaybackService : MediaLibraryService() {
 
     // --- escuchas ---
 
+    /**
+     * ¿Hay cuenta? Con la sesión caducada (Expired) sí: los datos locales siguen siendo suyos (un inicio de sesión con
+     * otra cuenta los borra) y lo escuchado se manda al volver a entrar. Tras cerrar sesión, no.
+     */
+    private fun hasAccount() = graph.session.state.value !is SessionState.LoggedOut
+
     private fun now() = SystemClock.elapsedRealtime()
 
     private fun accumulate() {
@@ -134,6 +144,7 @@ class PlaybackService : MediaLibraryService() {
     }
 
     private fun openPlay() {
+        if (!hasAccount()) return
         val id = player.currentMediaItem?.mediaId ?: return
         listenedMs = 0
         playingSince = if (player.isPlaying) now() else -1
@@ -165,6 +176,7 @@ class PlaybackService : MediaLibraryService() {
                 startTicker()
             } else {
                 accumulate()
+                if (playOpen) graph.playReporter.progressed(listenedMs)
                 ticker?.cancel()
                 ticker = null
                 save()
@@ -194,6 +206,7 @@ class PlaybackService : MediaLibraryService() {
 
     /** La foto se hace aquí (hilo del reproductor); el guardado sigue aunque el servicio muera. */
     private fun save() {
+        if (!hasAccount()) return
         val state = player.snapshot(device) ?: return
         graph.appScope.launch { graph.playbackSync.save(state) }
     }
@@ -262,11 +275,7 @@ class PlaybackService : MediaLibraryService() {
             val state = graph.playbackSync.resumeState() ?: throw IllegalStateException("No hay nada que reanudar")
             val items = itemsFor(state)
             if (items.isEmpty()) throw IllegalStateException("La cola guardada está vacía")
-            player.repeatMode = when (state.repeat) {
-                "all" -> Player.REPEAT_MODE_ALL
-                "one" -> Player.REPEAT_MODE_ONE
-                else -> Player.REPEAT_MODE_OFF
-            }
+            player.repeatMode = repeatToPlayer(state.repeat)
             // El orden aleatorio guardado no se puede pasar aquí: ExoPlayer hace uno nuevo.
             player.shuffleModeEnabled = state.shuffle
             MediaSession.MediaItemsWithStartPosition(

@@ -82,6 +82,13 @@ interface PendingPlayDao {
 
     @Query("DELETE FROM pending_plays WHERE clientPlayId = :clientPlayId")
     suspend fun delete(clientPlayId: String)
+
+    /** Borra la escucha solo si sigue con los valores que se mandaron. */
+    @Query(
+        "DELETE FROM pending_plays WHERE clientPlayId = :clientPlayId " +
+            "AND msPlayed = :msPlayed AND completed = :completed",
+    )
+    suspend fun deleteIfUnchanged(clientPlayId: String, msPlayed: Long, completed: Boolean)
 }
 
 @Dao

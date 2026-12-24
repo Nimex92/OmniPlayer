@@ -56,7 +56,7 @@ suspend fun PlaybackState.toMediaItems(source: TrackSource, cover: (String) -> U
 /** Canción del orden de reproducción en la que hay que empezar. */
 fun PlaybackState.startIndex(): Int = order.getOrNull(index) ?: 0
 
-private fun repeatToPlayer(repeat: String) = when (repeat) {
+internal fun repeatToPlayer(repeat: String) = when (repeat) {
     "all" -> Player.REPEAT_MODE_ALL
     "one" -> Player.REPEAT_MODE_ONE
     else -> Player.REPEAT_MODE_OFF

@@ -32,6 +32,8 @@ class PlayReporter(
     private val clock: () -> Long,
     private val ids: () -> String,
     scope: CoroutineScope,
+    /** ¿Hay una cuenta a la que apuntar escuchas? Sin ella (tras cerrar sesión) los avisos se ignoran. */
+    private val active: () -> Boolean = { true },
 ) {
     private class Current(val row: PendingPlayEntity, var serverId: Long?)
 
@@ -61,15 +63,17 @@ class PlayReporter(
 
     /** Empieza a sonar [trackId]. Si había otra escucha abierta, se cierra sin completar. */
     fun started(trackId: String, client: String) {
+        if (!active()) return
         val startedAt = clock()
         val id = ids()
         enqueue {
             close(current?.row?.msPlayed ?: 0, completed = false)
             val row = PendingPlayEntity(id, trackId, startedAt, client, 0, false, null)
+            // Antes de apuntarla, para que un flush a la vez no la mande a medias.
+            currentId = id
             pendingDao.upsert(row)
             val cur = Current(row, null)
             current = cur
-            currentId = id
             if (connectivity.online.value) {
                 cur.serverId = call { api.startPlay(trackId, startedAt, client, id) }
             }
@@ -78,6 +82,7 @@ class PlayReporter(
 
     /** Tiempo escuchado hasta ahora de la escucha en curso (se apunta por si la app muere). */
     fun progressed(msPlayed: Long) {
+        if (!active()) return
         enqueue {
             val cur = current ?: return@enqueue
             cur.row.copy(msPlayed = msPlayed).also {
@@ -89,6 +94,7 @@ class PlayReporter(
 
     /** Termina la escucha en curso: [completed] si llegó al final. */
     fun finished(msPlayed: Long, completed: Boolean) {
+        if (!active()) return
         enqueue { close(msPlayed, completed) }
     }
 
@@ -120,7 +126,8 @@ class PlayReporter(
                 if (p.clientPlayId == currentId) continue
                 try {
                     api.startPlay(p.trackId, p.startedAt, p.client, p.clientPlayId, p.msPlayed, p.completed)
-                    pendingDao.delete(p.clientPlayId)
+                    // Solo si no ha cambiado mientras tanto (p. ej. se cerró con más tiempo): si no, va en el siguiente.
+                    pendingDao.deleteIfUnchanged(p.clientPlayId, p.msPlayed, p.completed)
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: IOException) {

@@ -34,6 +34,7 @@ class PlaybackSyncTest {
     private lateinit var net: FakeConnectivity
     private lateinit var sync: PlaybackSync
     private var now = 5_000L
+    private var hasAccount = true
 
     @Before fun setUp() {
         server = MockWebServer().also { it.start() }
@@ -41,7 +42,7 @@ class PlaybackSyncTest {
         db = Room.inMemoryDatabaseBuilder(context, OmniDatabase::class.java).allowMainThreadQueries().build()
         net = FakeConnectivity(true)
         val http = OkHttpClient.Builder().readTimeout(5, TimeUnit.SECONDS).build()
-        sync = PlaybackSync(OmniApi(server.url("/"), http, { "tok" }), db.playback(), net, { now })
+        sync = PlaybackSync(OmniApi(server.url("/"), http, { "tok" }), db.playback(), net, { now }, { hasAccount })
     }
 
     @After fun tearDown() {
@@ -223,5 +224,15 @@ class PlaybackSyncTest {
         assertEquals(1000, c.trackIds!!.size)
         assertEquals("t500", c.trackIds!!.first())
         assertEquals("t1200", c.trackIds!![c.order[c.index]])
+    }
+
+    @Test fun trasCerrarSesionSaveNoEscribeNada() = runBlocking {
+        sync.reset()
+        hasAccount = false
+        sync.save(local("viejo1", "viejo2"))
+        assertNull(db.playback().load())
+        assertEquals(0, server.requestCount)
+        net.online.value = false
+        assertNull(sync.restoreOnOpen(false))
     }
 }

@@ -5,6 +5,7 @@ import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import dev.nimex.omniplayer.api.OmniApi
 import dev.nimex.omniplayer.data.OmniDatabase
+import dev.nimex.omniplayer.data.PendingPlayEntity
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -16,6 +17,7 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.long
 import okhttp3.OkHttpClient
+import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import okhttp3.mockwebserver.RecordedRequest
@@ -38,6 +40,7 @@ class PlayReporterTest {
     private lateinit var reporter: PlayReporter
     private var now = 1_000L
     private var seq = 0
+    private var hasAccount = true
 
     @Before fun setUp() {
         server = MockWebServer().also { it.start() }
@@ -47,7 +50,7 @@ class PlayReporterTest {
         scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         val http = OkHttpClient.Builder().readTimeout(5, TimeUnit.SECONDS).build()
         val api = OmniApi(server.url("/"), http, { "tok" })
-        reporter = PlayReporter(api, db.pendingPlays(), net, { now }, { "cp-${++seq}" }, scope)
+        reporter = PlayReporter(api, db.pendingPlays(), net, { now }, { "cp-${++seq}" }, scope, { hasAccount })
     }
 
     @After fun tearDown() {
@@ -192,5 +195,42 @@ class PlayReporterTest {
         net.online.value = true
         reporter.flush()
         assertEquals(0, server.requestCount)
+    }
+
+    @Test fun sinCuentaLosAvisosSeIgnoran() = runBlocking {
+        hasAccount = false
+        reporter.started("t1", "android")
+        reporter.progressed(1_000)
+        reporter.finished(2_000, true)
+        reporter.awaitIdle()
+        assertEquals(0, server.requestCount)
+        assertTrue(db.pendingPlays().unsent().isEmpty())
+    }
+
+    @Test fun flushNoBorraUnaPendienteQueCambioMientrasSeMandaba() = runBlocking {
+        db.pendingPlays().upsert(PendingPlayEntity("cp-x", "t1", 1_000, "android", 5_000, false, null))
+        var first = true
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                if (first) {
+                    first = false
+                    // Mientras viaja la petición, la escucha se cierra con más tiempo.
+                    runBlocking {
+                        db.pendingPlays().upsert(PendingPlayEntity("cp-x", "t1", 1_000, "android", 9_000, true, null))
+                    }
+                }
+                return MockResponse().setHeader("Content-Type", "application/json").setBody("""{"id":9}""")
+            }
+        }
+        reporter.flush()
+        val left = db.pendingPlays().unsent().single()
+        assertEquals(9_000L, left.msPlayed)
+
+        reporter.flush()
+        take()
+        val second = body(take())
+        assertEquals("cp-x", second["clientPlayId"]!!.jsonPrimitive.content)
+        assertEquals(9_000L, second["msPlayed"]!!.jsonPrimitive.long)
+        assertTrue(db.pendingPlays().unsent().isEmpty())
     }
 }

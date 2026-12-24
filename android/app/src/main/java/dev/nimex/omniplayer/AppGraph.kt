@@ -14,6 +14,7 @@ import dev.nimex.omniplayer.playback.TrackSource
 import dev.nimex.omniplayer.playback.omniDataSourceFactory
 import dev.nimex.omniplayer.session.KeystoreTokenCipher
 import dev.nimex.omniplayer.session.SessionRepository
+import dev.nimex.omniplayer.session.SessionState
 import dev.nimex.omniplayer.session.SessionStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -68,6 +69,12 @@ class AppGraph(context: Context) {
             .build()
     }
 
+    /**
+     * ¿Hay una cuenta a la que apuntar escuchas y cola? Caducada, sí (sus datos locales siguen siendo suyos); tras
+     * cerrar sesión, no: así nada de la cuenta anterior se vuelve a escribir después del borrado.
+     */
+    private fun hasAccount(): Boolean = session.state.value !is SessionState.LoggedOut
+
     /** API del servidor de la sesión actual. */
     val api: OmniApi by lazy { OmniApi({ session.server() }, httpClient, { session.token() }) }
 
@@ -88,10 +95,11 @@ class AppGraph(context: Context) {
             clock = System::currentTimeMillis,
             ids = { UUID.randomUUID().toString() },
             scope = appScope,
+            active = ::hasAccount,
         )
     }
 
     val playbackSync: PlaybackSync by lazy {
-        PlaybackSync(api, db.playback(), connectivity, System::currentTimeMillis)
+        PlaybackSync(api, db.playback(), connectivity, System::currentTimeMillis, active = ::hasAccount)
     }
 }

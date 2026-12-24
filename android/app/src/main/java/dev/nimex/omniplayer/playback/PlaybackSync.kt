@@ -49,6 +49,8 @@ class PlaybackSync(
     private val playbackDao: PlaybackDao,
     private val connectivity: Connectivity,
     private val clock: () -> Long,
+    /** ¿Hay una cuenta a la que guardar la cola? Sin ella (tras cerrar sesión) [save] no escribe nada. */
+    private val active: () -> Boolean = { true },
 ) {
     /** Lo que se guarda en `playback_snapshot.json`. */
     @Serializable
@@ -110,6 +112,7 @@ class PlaybackSync(
 
     /** Guarda [state] en local y, si se puede, en el servidor. */
     suspend fun save(state: PlaybackState) = lock.withLock {
+        if (!active()) return@withLock
         load()
         val prev = snap
         val full = capQueue(state.copy(updatedAt = null))
