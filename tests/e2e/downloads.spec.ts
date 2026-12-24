@@ -80,7 +80,10 @@ test('admin: en un artista de fuera, el play descarga; se borra desde el «⋯»
   const box = (await clip.boundingBox())!;
   expect(box.x).toBeLessThanOrEqual(0);
   expect(box.width).toBeGreaterThanOrEqual(page.viewportSize()!.width);
-  expect(await clip.evaluate((v) => getComputedStyle(v).maskImage)).toContain('linear-gradient');
+  // Degradado continuo: opaco solo en el borde de arriba y transparente del todo en el de abajo, sin tramo fijo.
+  const mask = await clip.evaluate((v) => getComputedStyle(v).maskImage);
+  expect(mask).toMatch(/^linear-gradient\(.*0%, .*100%\)$/);
+  expect(mask.match(/%/g)).toHaveLength(2);
   // Apagado el ajuste, vuelve la portada y no se pide el vídeo.
   await now.getByRole('switch', { name: /Videoclips/ }).uncheck({ force: true });
   await expect(clip).toHaveCount(0);

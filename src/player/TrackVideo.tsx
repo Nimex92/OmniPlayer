@@ -7,8 +7,8 @@ import { offsetAt } from '../api/videoSync.ts';
 
 /** Desvío máximo entre el vídeo y la música antes de recolocarlo. */
 const MAX_DRIFT_S = 0.3;
-/** Arriba se ve entero; hacia abajo se funde con el fondo, donde están los controles. */
-const FADE = 'linear-gradient(to bottom, black 0%, black 50%, transparent 100%)';
+/** Opaco en el borde de arriba y cada vez más transparente hasta desaparecer del todo abajo, donde están los controles. */
+const FADE = 'linear-gradient(to bottom, black 0%, transparent 100%)';
 
 /**
  * El videoclip de la canción (sin sonido) de fondo en la parte de arriba del reproductor en grande, a todo lo ancho y
