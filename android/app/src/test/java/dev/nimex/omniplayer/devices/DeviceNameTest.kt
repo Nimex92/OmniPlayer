@@ -55,4 +55,12 @@ class DeviceNameTest {
         assertNull(identity.rename(""))
         assertEquals("Móvil de Nimex", identity.info().name)
     }
+
+    @Test fun unArchivoDanadoSeVaciaYDaOtraIdentidad() = runBlocking {
+        val broken = File(tmp.root, "device.preferences_pb").apply { writeBytes(byteArrayOf(1, 2, 3, 4, 5, 6, 7)) }
+        val store = PreferenceDataStoreFactory.create(corruptionHandler = DeviceIdentity.corruptionHandler(), scope = scope) { broken }
+        val info = DeviceIdentity(store) { "Xiaomi 14T" }.info()
+        assertEquals("Xiaomi 14T", info.name)
+        assertEquals(info.id, DeviceIdentity(store) { "Xiaomi 14T" }.info().id)
+    }
 }

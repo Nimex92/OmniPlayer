@@ -26,6 +26,7 @@ import okhttp3.Request
 import okhttp3.Response
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
+import java.io.IOException
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -199,7 +200,12 @@ class DeviceLink(
     }
 
     override suspend fun rename(name: String): Boolean {
-        val info = identity.rename(name) ?: return false
+        // Sin poder escribir en el disco (lleno, archivo ilegible) no se cambia: no debe tumbar la app.
+        val info = try {
+            identity.rename(name)
+        } catch (_: IOException) {
+            null
+        } ?: return false
         sendMessage(ClientMessage.Rename(info.name))
         return true
     }
@@ -279,8 +285,15 @@ class DeviceLink(
                 }
                 when (event) {
                     Event.Opened -> {
+                        // Sin poder leer la identidad del disco, cuenta como un fallo de conexión: se reintenta (y la
+                        // espera sigue creciendo, porque aún no ha contado como abierta).
+                        val info = try {
+                            identity.info()
+                        } catch (_: IOException) {
+                            ws.cancel()
+                            return null
+                        }
                         onOpen()
-                        val info = identity.info()
                         synchronized(lock) {
                             // `conn` fijo por instalación (el id del dispositivo): al reconectar, sustituye a la vieja.
                             ws.send(DeviceJson.encode(ClientMessage.Hello(info, conn = info.id)))

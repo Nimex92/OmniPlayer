@@ -3,8 +3,10 @@ package dev.nimex.omniplayer.devices
 import android.content.Context
 import android.provider.Settings
 import androidx.datastore.core.DataStore
+import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.stringPreferencesKey
 import kotlinx.coroutines.flow.first
 import java.util.Locale
@@ -49,9 +51,12 @@ class DeviceIdentity(private val store: DataStore<Preferences>, private val defa
         return info()
     }
 
-    private companion object {
-        val ID = stringPreferencesKey("deviceId")
-        val NAME = stringPreferencesKey("deviceName")
-        const val FALLBACK_NAME = "Android"
+    companion object {
+        private val ID = stringPreferencesKey("deviceId")
+        private val NAME = stringPreferencesKey("deviceName")
+        private const val FALLBACK_NAME = "Android"
+
+        /** Si el archivo está dañado se vacía (este móvil sale con otro id) en vez de fallar al arrancar. */
+        fun corruptionHandler() = ReplaceFileCorruptionHandler { emptyPreferences() }
     }
 }

@@ -57,7 +57,10 @@ private val Context.sessionDataStore by preferencesDataStore(
 )
 
 /** Identidad de este móvil en el canal de dispositivos: archivo propio, por instalación (no se copia a otro móvil). */
-private val Context.deviceDataStore by preferencesDataStore(name = "device")
+private val Context.deviceDataStore by preferencesDataStore(
+    name = "device",
+    corruptionHandler = DeviceIdentity.corruptionHandler(),
+)
 
 /** Ajustes de descarga: archivo propio, no son datos de la cuenta. */
 private val Context.downloadSettingsDataStore by preferencesDataStore(name = "download_settings")

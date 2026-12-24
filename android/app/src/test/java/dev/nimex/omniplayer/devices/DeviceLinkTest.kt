@@ -9,6 +9,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.serialization.json.Json
@@ -401,5 +402,54 @@ class DeviceLinkTest {
         Thread.sleep(1_500)
         assertEquals(1, server.requestCount)
         assertEquals(DevicesState(), link.state.value)
+    }
+
+    /** Un DataStore que falla (disco lleno, archivo ilegible) las [failures] primeras veces y luego va bien. */
+    private class FlakyStore(private val real: androidx.datastore.core.DataStore<androidx.datastore.preferences.core.Preferences>, var failures: Int) :
+        androidx.datastore.core.DataStore<androidx.datastore.preferences.core.Preferences> {
+        override val data = kotlinx.coroutines.flow.flow {
+            if (failures > 0) {
+                failures--
+                throw java.io.IOException("disco roto")
+            }
+            emitAll(real.data)
+        }
+        override suspend fun updateData(
+            transform: suspend (t: androidx.datastore.preferences.core.Preferences) -> androidx.datastore.preferences.core.Preferences,
+        ): androidx.datastore.preferences.core.Preferences {
+            if (failures > 0) {
+                failures--
+                throw java.io.IOException("disco roto")
+            }
+            return real.updateData(transform)
+        }
+    }
+
+    private fun linkWith(store: androidx.datastore.core.DataStore<androidx.datastore.preferences.core.Preferences>): DeviceLink =
+        DeviceLink(
+            http = OkHttpClient(), baseUrl = { server.url("/") }, token = { "tok" }, identity = DeviceIdentity(store) { "Xiaomi 14T" },
+            connectivity = net, loggedIn = loggedIn, scope = scope, clock = { now }, main = UnconfinedTestDispatcher(),
+        )
+
+    @Test fun unFalloAlLeerLaIdentidadReintentaEnVezDeTumbarLaApp() {
+        link.setForeground(false)
+        val real = PreferenceDataStoreFactory.create(scope = scope) { File(tmp.root, "otro.preferences_pb") }
+        val flaky = linkWith(FlakyStore(real, failures = 1))
+        flaky.start()
+        val first = upgrade()
+        val second = upgrade()
+        flaky.setForeground(true)
+        first.awaitOpen()
+        first.awaitClose()
+        second.awaitOpen()
+        assertEquals("hello", second.next().type())
+        until("abierta") { flaky.state.value.status == LinkStatus.OPEN }
+    }
+
+    @Test fun unFalloAlGuardarElNombreDevuelveFalse() = runBlocking {
+        val real = PreferenceDataStoreFactory.create(scope = scope) { File(tmp.root, "otro.preferences_pb") }
+        val flaky = linkWith(FlakyStore(real, failures = 1))
+        assertFalse(flaky.rename("Coche"))
+        assertTrue(flaky.rename("Coche"))
     }
 }
