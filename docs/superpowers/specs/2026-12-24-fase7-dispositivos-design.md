@@ -68,7 +68,7 @@ Nimex escucha en el PC (web) y en el móvil (app Android, también en el coche).
 
 ## App Android
 
-- La conexión está abierta mientras la app está en primer plano o el servicio de reproducción está sonando. Se cierra cuando ninguna de las dos cosas pasa.
+- La conexión está abierta mientras la app está en primer plano o el servicio de reproducción está sonando, y hasta 5 minutos después de una pausa si el servicio sigue vivo (para que «pausar el móvil desde el PC y volver a darle al play» siga sonando en el móvil). Pasado eso, o sin ninguna de esas cosas, se cierra. (Cambio de la revisión final, 2026-12-24.)
 - Si suena en el móvil, la app ejecuta las órdenes que llegan a través de su `MediaSession` / reproductor de siempre. Así se ven también en la pantalla de bloqueo y en Android Auto.
 - Si suena en otro dispositivo, el mini reproductor y la pantalla del reproductor hacen de mando y enseñan «Escuchando en <nombre>».
 - Sin red, todo funciona como ahora, solo en local.
