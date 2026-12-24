@@ -34,6 +34,7 @@ import dev.nimex.omniplayer.api.PlaybackState
 import dev.nimex.omniplayer.auto.AutoSearch
 import dev.nimex.omniplayer.auto.BrowseException
 import dev.nimex.omniplayer.auto.BrowseTree
+import dev.nimex.omniplayer.auto.CoverProvider
 import dev.nimex.omniplayer.auto.isCarPackage
 import dev.nimex.omniplayer.auto.playClient
 import dev.nimex.omniplayer.session.SessionState
@@ -124,7 +125,13 @@ class PlaybackService : MediaLibraryService() {
             graph.session.ready.first { it }
             graph.session.state.collect { state ->
                 // Sin sesión u otra cuenta: fuera la cola de la anterior.
-                if (accountWatch.onState(state, serverKey()) && player.mediaItemCount > 0) {
+                val changed = accountWatch.onState(state, serverKey())
+                if (changed) {
+                    // Ni lo enseñado en el coche ni su búsqueda son ya de esta cuenta.
+                    browseTree.forget()
+                    lastSearch = null
+                }
+                if (changed && player.mediaItemCount > 0) {
                     playOpen = false
                     ticker?.cancel()
                     ticker = null
@@ -343,7 +350,8 @@ class PlaybackService : MediaLibraryService() {
             query != null && item.mediaId.isEmpty() ->
                 autoSearch.queueForVoice(query)
                     ?: throw BrowseException("No he encontrado nada para «$query».", SessionError.ERROR_BAD_VALUE)
-            item.localConfiguration != null || item.track() != null -> return null
+            // Primero los ids del árbol (aunque un MediaBrowser mande el elemento entero): la carpeta desde la canción.
+            item.localConfiguration != null -> return null
             else -> browseTree.queueFor(item.mediaId) ?: return null
         }
         val tracks = queue.tracks.map { it.toRequestItem() }
@@ -416,7 +424,9 @@ class PlaybackService : MediaLibraryService() {
         ): ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> = scope.future {
             if (!carHasAccount()) return@future noAccount()
             try {
-                LibraryResult.ofItemList(browseTree.children(parentId, page, pageSize), params)
+                val items = browseTree.children(parentId, page, pageSize)
+                grantCovers(session, browser)
+                LibraryResult.ofItemList(items, params)
             } catch (e: BrowseException) {
                 carError(e)
             }
@@ -453,6 +463,7 @@ class PlaybackService : MediaLibraryService() {
                 val size = pageSize.coerceIn(1, BrowseTree.MAX_ITEMS)
                 val start = page.toLong().coerceAtLeast(0) * size
                 val slice = if (start >= results.size) emptyList() else results.drop(start.toInt()).take(size)
+                grantCovers(session, browser)
                 LibraryResult.ofItemList(slice, params)
             } catch (e: BrowseException) {
                 carError(e)
@@ -467,8 +478,8 @@ class PlaybackService : MediaLibraryService() {
             // Cola nueva desde un controlador: lo pendiente de reanudar o restaurar ya no vale.
             restoreGuard.queueChanged()
             pendingShuffleOrder = null
-            if (!carHasAccount()) return@future resolve(mediaItems.filter { carlessItem(it) })
             try {
+                if (!carHasAccount()) return@future resolve(withoutAccount(mediaItems))
                 expand(mediaItems)
             } catch (e: BrowseException) {
                 mediaSession.sendError(controller, SessionError(e.code, e.message ?: "No se ha podido cargar."))
@@ -502,7 +513,7 @@ class PlaybackService : MediaLibraryService() {
                         C.TIME_UNSET,
                     )
                 }
-                val items = if (account) expand(mediaItems) else resolve(mediaItems.filter { carlessItem(it) })
+                val items = if (account) expand(mediaItems) else resolve(withoutAccount(mediaItems))
                 val index = if (startIndex == C.INDEX_UNSET) 0 else startIndex.coerceIn(0, maxOf(items.lastIndex, 0))
                 val position = if (startIndex == C.INDEX_UNSET) C.TIME_UNSET else startPositionMs
                 MediaSession.MediaItemsWithStartPosition(items, index, position)
@@ -536,8 +547,35 @@ class PlaybackService : MediaLibraryService() {
         }
     }
 
-    /** Sin cuenta solo valen las canciones que manda la propia app (con la canción dentro), nunca ids del coche. */
-    private fun carlessItem(item: MediaItem) = item.localConfiguration != null || item.track() != null
+    /**
+     * Sin cuenta solo valen las canciones que manda la propia app (con la canción dentro). Lo del coche (ids del árbol,
+     * búsqueda por voz) es un error con el aviso de iniciar sesión, nunca datos de otra cuenta.
+     */
+    private fun withoutAccount(items: List<MediaItem>): List<MediaItem> {
+        val ok = items.filter {
+            it.requestMetadata.searchQuery == null && (it.localConfiguration != null || it.track() != null)
+        }
+        if (ok.size != items.size) {
+            throw BrowseException(NO_ACCOUNT_MESSAGE, SessionError.ERROR_SESSION_AUTHENTICATION_EXPIRED)
+        }
+        return ok
+    }
+
+    /** Android Auto carga las portadas de las listas en su proceso: se le deja leer las de `CoverProvider`. */
+    private fun grantCovers(session: MediaSession, controller: MediaSession.ControllerInfo) {
+        if (!isCar(session, controller) || controller.packageName == packageName) return
+        try {
+            grantUriPermission(
+                controller.packageName,
+                CoverProvider.ROOT_URI,
+                Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PREFIX_URI_PERMISSION,
+            )
+        } catch (e: SecurityException) {
+            Log.w(TAG, "No se puede dar acceso a las portadas a ${controller.packageName}", e)
+        } catch (e: IllegalArgumentException) {
+            Log.w(TAG, "No se puede dar acceso a las portadas a ${controller.packageName}", e)
+        }
+    }
 
     companion object {
         const val ROOT_ID = BrowseTree.ROOT

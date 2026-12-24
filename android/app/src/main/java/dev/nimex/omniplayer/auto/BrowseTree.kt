@@ -2,6 +2,7 @@ package dev.nimex.omniplayer.auto
 
 import android.net.Uri
 import android.os.Bundle
+import android.os.SystemClock
 import androidx.annotation.OptIn
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
@@ -18,9 +19,9 @@ import dev.nimex.omniplayer.data.OmniDatabase
 import dev.nimex.omniplayer.data.RoomOfflineLibrary
 import dev.nimex.omniplayer.downloads.Downloads
 import dev.nimex.omniplayer.playback.Connectivity
-import dev.nimex.omniplayer.playback.toRequestItem
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.first
+import kotlinx.serialization.SerializationException
 import java.io.IOException
 
 /** No se ha podido abrir una carpeta del coche: [message] se enseña en la pantalla del coche. */
@@ -54,8 +55,32 @@ class BrowseTree(
     db: OmniDatabase,
     private val connectivity: Connectivity,
     private val canUseServer: () -> Boolean = { true },
+    private val clock: () -> Long = { SystemClock.elapsedRealtime() },
 ) {
     private val offline = RoomOfflineLibrary(db)
+
+    /**
+     * Canciones de cada carpeta tal y como se enseñaron en el coche (durante [SHOWN_TTL_MS]): al elegir una, suena lo
+     * que se vio (p. ej. el mix de Inicio) aunque el servidor haya cambiado mientras.
+     */
+    private val shown = HashMap<String, Pair<Long, List<Track>>>()
+
+    /** Olvida lo enseñado (al cambiar de cuenta). */
+    fun forget() = synchronized(shown) { shown.clear() }
+
+    private fun remember(folder: String, tracks: List<Track>): List<Track> {
+        synchronized(shown) { shown[folder] = clock() to tracks }
+        return tracks
+    }
+
+    private fun recalled(folder: String): List<Track>? = synchronized(shown) {
+        val (at, tracks) = shown[folder] ?: return null
+        if (clock() - at > SHOWN_TTL_MS) {
+            shown.remove(folder)
+            return null
+        }
+        tracks
+    }
 
     fun online(): Boolean = connectivity.online.value && canUseServer()
 
@@ -91,7 +116,7 @@ class BrowseTree(
             requireOnline()
             val mix = remote { api.mix() }
             val recent = remote { api.recentAlbums() }
-            songs(HOME, mix) + recent.map(::albumFolder)
+            songs(HOME, remember(HOME, mix)) + recent.map(::albumFolder)
         }
         parentId == PLAYLISTS -> {
             requireOnline()
@@ -124,7 +149,7 @@ class BrowseTree(
                     )
                 }
         }
-        else -> songs(parentId, collectionTracks(parentId) ?: throw unknown())
+        else -> songs(parentId, remember(parentId, collectionTracks(parentId) ?: throw unknown()))
     }
 
     /**
@@ -140,7 +165,7 @@ class BrowseTree(
         }
         val parent = mediaId.substring(0, hash)
         val trackId = mediaId.substring(hash + 1)
-        val tracks = collectionTracks(parent) ?: return null
+        val tracks = recalled(parent) ?: collectionTracks(parent) ?: return null
         val index = tracks.indexOfFirst { it.id == trackId }
         // La carpeta ha cambiado desde que se enseñó: suena solo la canción.
         if (index < 0) return AutoQueue(listOf(track(trackId)), 0)
@@ -185,23 +210,27 @@ class BrowseTree(
 
     // --- elementos ---
 
-    private fun cover(trackId: String?): Uri? {
-        if (trackId == null) return null
-        return try {
-            Uri.parse(api.coverUrl(trackId).toString())
-        } catch (_: IOException) {
-            null
-        }
-    }
+    /** Portada por `CoverProvider` (`content://`): el coche la carga en su proceso, sin nuestro Bearer. */
+    private fun cover(trackId: String?): Uri? = trackId?.let { CoverProvider.uriFor(it) }
 
+    /**
+     * Canción del árbol. Sin la `Track` entera en los extras (el coche manda solo el id y la lista viaja por binder):
+     * al elegirla, [queueFor] la vuelve a buscar.
+     */
     internal fun song(id: String, track: Track): MediaItem {
-        val base = track.toRequestItem()
-        return base.buildUpon()
-            .setMediaId(id)
-            .setMediaMetadata(
-                base.mediaMetadata.buildUpon().setArtworkUri(if (track.hasCover) cover(track.id) else null).build(),
-            )
+        val metadata = MediaMetadata.Builder()
+            .setTitle(track.title)
+            .setArtist(track.artist)
+            .setAlbumTitle(track.album)
+            .setTrackNumber(track.trackNo)
+            .setDiscNumber(track.discNo)
+            .setDurationMs(track.durationMs)
+            .setArtworkUri(if (track.hasCover) cover(track.id) else null)
+            .setIsPlayable(true)
+            .setIsBrowsable(false)
+            .setMediaType(MediaMetadata.MEDIA_TYPE_MUSIC)
             .build()
+        return MediaItem.Builder().setMediaId(id).setMediaMetadata(metadata).build()
     }
 
     private fun songs(parent: String, tracks: List<Track>) = tracks.map { song("$parent#${it.id}", it) }
@@ -263,6 +292,9 @@ class BrowseTree(
         const val ALBUM = "album:"
         const val TRACK = "track:"
 
+        /** Cuánto vale lo enseñado de una carpeta para elegir una canción. */
+        const val SHOWN_TTL_MS = 10 * 60 * 1000L
+
         /** Lo más que se manda al coche de una vez (y lo más que deja pedir el servidor por página). */
         const val MAX_ITEMS = 500
     }
@@ -281,6 +313,8 @@ internal suspend fun <T> remote(block: suspend () -> T): T = try {
     )
 } catch (e: ApiException) {
     throw BrowseException("No se ha podido cargar: ${e.message}")
+} catch (e: SerializationException) {
+    throw BrowseException("No se ha podido cargar: respuesta del servidor no válida.")
 } catch (e: IOException) {
     throw BrowseException("No se ha podido cargar. Comprueba la conexión.")
 }

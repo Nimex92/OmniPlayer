@@ -17,6 +17,8 @@ import dev.nimex.omniplayer.ui.Messages
 import kotlinx.coroutines.flow.map
 import java.util.concurrent.atomic.AtomicBoolean
 import dev.nimex.omniplayer.api.OmniApi
+import dev.nimex.omniplayer.auto.CoverCache
+import java.io.File
 import dev.nimex.omniplayer.data.OmniDatabase
 import dev.nimex.omniplayer.data.wipe
 import dev.nimex.omniplayer.downloads.DownloadSettings
@@ -68,6 +70,7 @@ class AppGraph(context: Context) {
         { downloads.removeAll() },
         { db.wipe() },
         { clearImageCache() },
+        { withContext(Dispatchers.IO) { carCovers.clear() } },
     )
 
     val session: SessionRepository by lazy {
@@ -168,6 +171,16 @@ class AppGraph(context: Context) {
             .components { add(OkHttpNetworkFetcherFactory(callFactory = { client })) }
             .crossfade(true)
             .build()
+    }
+
+    /** Portadas para las listas de Android Auto (`CoverProvider`), con el Bearer solo hacia nuestro servidor. */
+    val carCovers: CoverCache by lazy {
+        CoverCache(
+            dir = File(appContext.cacheDir, "car-covers"),
+            client = bearerClient(httpClient, { session.server() }, { session.token() }),
+            coverUrl = { api.coverUrl(it) },
+            canRead = ::hasAccount,
+        )
     }
 
     /** Al cerrar sesión no quedan en el móvil las portadas de la cuenta. */

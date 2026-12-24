@@ -53,7 +53,7 @@ class AutoSearchTest {
         assertFalse(album.mediaMetadata.isBrowsable == true)
         assertTrue(artist.mediaMetadata.isBrowsable == true)
         assertFalse(artist.mediaMetadata.isPlayable == true)
-        assertEquals(server.url("/api/v1/tracks/t1/cover").toString(), song.mediaMetadata.artworkUri.toString())
+        assertEquals("content://dev.nimex.omniplayer.covers/t1", song.mediaMetadata.artworkUri.toString())
     }
 
     @Test fun sinRedBuscaEnLoDescargado() = runBlocking {

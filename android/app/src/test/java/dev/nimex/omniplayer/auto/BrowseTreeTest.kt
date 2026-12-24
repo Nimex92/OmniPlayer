@@ -30,6 +30,7 @@ class BrowseTreeTest {
     private lateinit var api: OmniApi
     private val connectivity = FakeConnectivity(true)
     private var loggedIn = true
+    private var now = 0L
     private lateinit var tree: BrowseTree
 
     @Before fun setUp() {
@@ -38,7 +39,7 @@ class BrowseTreeTest {
         server = MockWebServer().apply { dispatcher = library; start() }
         db = Room.inMemoryDatabaseBuilder(context, OmniDatabase::class.java).allowMainThreadQueries().build()
         api = OmniApi(server.url("/"), OkHttpClient(), { "tok" })
-        tree = BrowseTree(api, db, connectivity, canUseServer = { loggedIn })
+        tree = BrowseTree(api, db, connectivity, canUseServer = { loggedIn }, clock = { now })
     }
 
     @After fun tearDown() {
@@ -48,7 +49,7 @@ class BrowseTreeTest {
 
     private fun List<MediaItem>.ids() = map { it.mediaId }
     private fun List<MediaItem>.titles() = map { it.mediaMetadata.title.toString() }
-    private fun cover(id: String) = server.url("/api/v1/tracks/$id/cover").toString()
+    private fun cover(id: String) = "content://dev.nimex.omniplayer.covers/$id"
 
     private suspend fun error(block: suspend () -> Unit): BrowseException {
         try {
@@ -117,6 +118,8 @@ class BrowseTreeTest {
             assertFalse(it.mediaMetadata.isBrowsable == true)
         }
         assertEquals(cover("t1"), songs[0].mediaMetadata.artworkUri.toString())
+        // Sin la canción entera en los extras: el coche solo manda el id.
+        assertNull(songs[0].mediaMetadata.extras)
         assertEquals("/api/v1/albums/al1", server.takeRequest().path)
     }
 
@@ -162,6 +165,29 @@ class BrowseTreeTest {
         assertEquals(0, tree.queueFor("album:al1")!!.startIndex)
         // Los ids de la app (solo el de la canción) no son del árbol.
         assertNull(tree.queueFor("t1"))
+    }
+
+    @Test fun elegirDeInicioPoneLoQueSeEnseno() = runBlocking {
+        assertEquals(listOf("home#m1", "home#m2", "album:al2"), tree.children("home").ids())
+        library.mix = listOf("m3", "m2")
+        val q = tree.queueFor("home#m2")!!
+        assertEquals(listOf("m1", "m2"), q.tracks.map { it.id })
+        assertEquals(1, q.startIndex)
+        // Pasados 10 minutos se vuelve a pedir.
+        now += BrowseTree.SHOWN_TTL_MS + 1
+        val fresh = tree.queueFor("home#m2")!!
+        assertEquals(listOf("m3", "m2"), fresh.tracks.map { it.id })
+        assertEquals(1, fresh.startIndex)
+        // Al cambiar de cuenta se olvida.
+        library.mix = listOf("m4", "m2")
+        tree.forget()
+        assertEquals(listOf("m4", "m2"), tree.queueFor("home#m2")!!.tracks.map { it.id })
+    }
+
+    @Test fun unaRespuestaNoValidaEsUnErrorConMensaje() = runBlocking {
+        library.body = "{\"tracks\": 3}"
+        val e = error { tree.children("likes") }
+        assertTrue(e.message!!, e.message!!.startsWith("No se ha podido cargar"))
     }
 
     @Test fun descargadoSeEncolaSinRed() = runBlocking {

@@ -13,6 +13,8 @@ import okhttp3.mockwebserver.RecordedRequest
 /** Servidor falso con la biblioteca que se navega desde el coche. */
 class AutoLibrary : Dispatcher() {
     @Volatile var status = 200
+    @Volatile var mix = listOf("m1", "m2")
+    @Volatile var body: String? = null
 
     fun trackJson(id: String, album: String = "al1") =
         """{"id":"$id","title":"Canción $id","artist":"Linkin Park","album":"Disco","albumId":"$album",
@@ -31,9 +33,10 @@ class AutoLibrary : Dispatcher() {
 
     override fun dispatch(request: RecordedRequest): MockResponse {
         if (status != 200) return MockResponse().setResponseCode(status).setBody("""{"error":"fallo"}""")
+        body?.let { return json(it) }
         val url = request.requestUrl!!
         return when (url.encodedPath) {
-            "/api/v1/me/mix" -> json("""{"tracks":${tracks(listOf("m1", "m2"))}}""")
+            "/api/v1/me/mix" -> json("""{"tracks":${tracks(mix)}}""")
             "/api/v1/me/recent" -> json("""{"albums":[${albumJson("al2")}]}""")
             "/api/v1/me/likes/tracks" -> json("""{"tracks":${tracks(listOf("t3", "t1"))}}""")
             "/api/v1/me/playlists" -> json(

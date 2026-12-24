@@ -40,11 +40,19 @@
                 <action android:name="androidx.media3.session.MediaLibraryService" />
                 <action android:name="android.media.browse.MediaBrowserService" />
             </intent-filter>
-            <!-- Búsqueda por voz desde el coche: llega a la sesión como onPlayFromSearch (ver AutoSearch). -->
+            <!-- Declara que se aceptan búsquedas por voz (lo pide lint para Android Auto). La búsqueda en sí llega a la
+                 sesión como playFromSearch: onSetMediaItems con requestMetadata.searchQuery (ver AutoSearch). -->
             <intent-filter>
                 <action android:name="android.media.action.MEDIA_PLAY_FROM_SEARCH" />
             </intent-filter>
         </service>
+
+        <!-- Portadas para las listas de Android Auto: solo lectura, no exportado; el servicio da permiso al coche. -->
+        <provider
+            android:name=".auto.CoverProvider"
+            android:authorities="dev.nimex.omniplayer.covers"
+            android:exported="false"
+            android:grantUriPermissions="true" />
 
         <!-- Botón de play de los auriculares o el coche con la app cerrada: reanuda por donde iba. -->
         <receiver
