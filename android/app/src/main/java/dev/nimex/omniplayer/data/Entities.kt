@@ -66,7 +66,7 @@ data class PendingPlayEntity(
     val serverId: Long?,
 )
 
-/** Última cola de reproducción (una sola fila, id = 0). `json` es un `PlaybackState`. */
+/** Última cola de reproducción (una sola fila, id = 0). `json` lo escribe y lee `PlaybackSync` (la cola y su estado de sincronización). */
 @Entity(tableName = "playback_snapshot")
 data class PlaybackSnapshotEntity(
     @PrimaryKey val id: Int = 0,

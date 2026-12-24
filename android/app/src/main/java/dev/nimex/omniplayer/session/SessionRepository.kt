@@ -52,6 +52,9 @@ class SessionRepository(
 
     fun token(): String? = token
 
+    /** Servidor de la sesión (se conserva aunque caduque). */
+    fun server(): HttpUrl? = serverUrl?.toHttpUrlOrNull()
+
     /** Carga la sesión guardada al arrancar la app. */
     suspend fun restore() {
         if (_ready.value) return

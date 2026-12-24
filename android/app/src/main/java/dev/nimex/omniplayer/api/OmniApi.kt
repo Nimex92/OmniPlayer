@@ -26,13 +26,24 @@ import java.io.IOException
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
+/**
+ * Cliente de la API. [baseUrl] se consulta en cada petición: la instancia de `AppGraph` sigue al servidor de la
+ * sesión actual; sin servidor (nunca se ha iniciado sesión) las peticiones fallan con [NoServerException].
+ */
 @OptIn(ExperimentalSerializationApi::class)
 class OmniApi(
-    private val baseUrl: HttpUrl,
+    private val baseUrl: () -> HttpUrl?,
     private val http: OkHttpClient,
     private val token: () -> String?,
     private val io: CoroutineDispatcher = Dispatchers.IO,
 ) {
+    constructor(
+        baseUrl: HttpUrl,
+        http: OkHttpClient,
+        token: () -> String?,
+        io: CoroutineDispatcher = Dispatchers.IO,
+    ) : this({ baseUrl }, http, token, io)
+
     private val json = Json {
         ignoreUnknownKeys = true
         explicitNulls = false
@@ -137,7 +148,7 @@ class OmniApi(
     // --- internos ---
 
     private fun url(vararg segments: String): HttpUrl {
-        val b = baseUrl.newBuilder()
+        val b = (baseUrl() ?: throw NoServerException()).newBuilder()
         b.addPathSegment("api"); b.addPathSegment("v1")
         for (s in segments) for (part in s.split('/')) b.addPathSegment(part)
         return b.build()
