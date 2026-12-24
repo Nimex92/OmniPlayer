@@ -457,10 +457,10 @@ paths:
         '200': { description: OK, content: { application/json: { schema: { type: object, properties: { items: { type: array, items: { $ref: '#/components/schemas/Track' } }, total: { type: integer } } } } } }
   /search:
     get:
-      summary: Buscar artistas, álbumes y pistas (prefijo por palabra, sin acentos; 20 de cada como máximo)
+      summary: Buscar artistas, álbumes, pistas, personas y listas públicas (sin acentos ni mayúsculas; 20 de cada como máximo)
       parameters: [{ name: q, in: query, required: true, schema: { type: string } }]
       responses:
-        '200': { description: OK, content: { application/json: { schema: { type: object, properties: { artists: { type: array, items: { $ref: '#/components/schemas/Artist' } }, albums: { type: array, items: { $ref: '#/components/schemas/Album' } }, tracks: { type: array, items: { $ref: '#/components/schemas/Track' } } } } } } }
+        '200': { description: OK, content: { application/json: { schema: { type: object, properties: { artists: { type: array, items: { $ref: '#/components/schemas/Artist' } }, albums: { type: array, items: { $ref: '#/components/schemas/Album' } }, tracks: { type: array, items: { $ref: '#/components/schemas/Track' } }, people: { type: array, items: { $ref: '#/components/schemas/Person' } }, playlists: { type: array, items: { $ref: '#/components/schemas/Playlist' } } } } } } }
   /tracks/{id}/cover:
     parameters: [{ $ref: '#/components/parameters/Id' }]
     get:

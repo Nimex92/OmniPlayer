@@ -74,6 +74,8 @@ export interface SearchResult {
   artists: Artist[];
   albums: Album[];
   tracks: Track[];
+  people: Person[];
+  playlists: Playlist[];
 }
 
 export const NO_ALBUM = 'Sin álbum';

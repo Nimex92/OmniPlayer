@@ -16,7 +16,6 @@ export interface PlaylistRow {
 const COLS = 'p.id, p.user_id, u.name AS owner_name, p.name, p.is_public, p.created_at, p.updated_at';
 const FROM = 'playlists p JOIN users u ON u.id = p.user_id';
 const NOT_FOUND = 'No existe esa lista.';
-const trackCols = TRACK_COLS.split(', ').map((c) => `v.${c}`).join(', ');
 
 /** Listas con su dueño: propias, públicas de otros y guardadas. Lo que no se puede leer responde 404. */
 export function playlistStore(db: DatabaseSync) {
@@ -55,7 +54,7 @@ export function playlistStore(db: DatabaseSync) {
   function detail(p: PlaylistRow, viewerId: string): PlaylistDetail {
     const rows = db
       .prepare(
-        `SELECT e.id AS entry_id, e.added_at AS entry_added_at, ${trackCols} FROM playlist_entries e JOIN tracks_view v ON v.id = e.track_id
+        `SELECT e.id AS entry_id, e.added_at AS entry_added_at, ${TRACK_COLS.split(', ').map((c) => `v.${c}`).join(', ')} FROM playlist_entries e JOIN tracks_view v ON v.id = e.track_id
          WHERE e.playlist_id = ? AND v.available = 1 ORDER BY e.position, e.id`,
       )
       .all(p.id) as unknown as (TrackViewRow & { entry_id: number; entry_added_at: number })[];

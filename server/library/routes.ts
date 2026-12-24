@@ -5,8 +5,10 @@ import { join } from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
 import type { Config } from '../config.ts';
 import type { AppEnv, Auth } from '../auth.ts';
+import { fold } from '../fold.ts';
 import { HttpError, int } from '../http.ts';
-import { NO_ALBUM, type Album, type Artist, type Track } from '../../src/api/types.ts';
+import { playlistStore } from '../me/playlists.ts';
+import { NO_ALBUM, type Album, type Artist, type Person, type Track } from '../../src/api/types.ts';
 
 export const encodeKey = (k: string) => Buffer.from(k, 'utf8').toString('base64url');
 export const decodeKey = (id: string) => Buffer.from(id, 'base64url').toString('utf8');
@@ -181,9 +183,19 @@ export function libraryRoutes(db: DatabaseSync, config: Config, auth: Auth): Hon
     return c.json(toTrack(row));
   });
 
+  const lists = playlistStore(db);
+
   r.get('/search', (c) => {
+    const text = fold((c.req.query('q') ?? '').trim());
+    if (!text) return c.json({ artists: [], albums: [], tracks: [], people: [], playlists: [] });
+    const viewer = c.get('user').id;
+    const people = (db.prepare('SELECT id, name, avatar_updated_at FROM users WHERE disabled = 0 ORDER BY lower(name), id').all() as { id: string; name: string; avatar_updated_at: number | null }[])
+      .filter((u) => fold(u.name).includes(text))
+      .slice(0, 20)
+      .map((u): Person => ({ id: u.id, name: u.name, avatarVersion: u.avatar_updated_at }));
+    const playlists = lists.allPublic().filter((p) => fold(p.name).includes(text)).slice(0, 20).map((p) => lists.summary(p, viewer));
     const q = ftsQuery(c.req.query('q') ?? '');
-    if (!q) return c.json({ artists: [], albums: [], tracks: [] });
+    if (!q) return c.json({ artists: [], albums: [], tracks: [], people, playlists });
     const hits = (column: string) =>
       db.prepare(`SELECT rowid FROM tracks_fts WHERE tracks_fts MATCH ? LIMIT 500`).all(column ? `${column} : (${q})` : q).map((x) => (x as { rowid: number }).rowid);
     const inList = (ids: number[]) => (ids.length ? `AND rowid IN (${ids.join(',')})` : 'AND 0');
@@ -192,7 +204,7 @@ export function libraryRoutes(db: DatabaseSync, config: Config, auth: Auth): Hon
     const artists = artistRows(inList(artistHits)).slice(0, 20);
     const albums = sortAlbums(albumRows(`${inList(albumHits)} AND album IS NOT NULL`).map(toAlbum)).slice(0, 20);
     const tracks = (db.prepare(`SELECT ${TRACK_COLS} FROM tracks_view WHERE available = 1 ${inList(hits(''))} ORDER BY lower(title) LIMIT 20`).all() as unknown as TrackViewRow[]).map(toTrack);
-    return c.json({ artists, albums, tracks });
+    return c.json({ artists, albums, tracks, people, playlists });
   });
 
   r.get('/tracks/:id/cover', async (c) => {

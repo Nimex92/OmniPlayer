@@ -94,7 +94,7 @@ describe('biblioteca', () => {
     const n = await get<SearchResult>('/api/v1/search?q=nandu');
     expect(n.artists.map((a) => a.name)).toEqual(['Ñandú']);
     const empty = await get<SearchResult>(`/api/v1/search?q=${encodeURIComponent('"(*')}`);
-    expect(empty).toEqual({ artists: [], albums: [], tracks: [] });
+    expect(empty).toEqual({ artists: [], albums: [], tracks: [], people: [], playlists: [] });
     const meteora = await get<SearchResult>('/api/v1/search?q=meteo');
     expect(meteora.albums.map((a) => a.title)).toEqual(['Meteora']);
   });
