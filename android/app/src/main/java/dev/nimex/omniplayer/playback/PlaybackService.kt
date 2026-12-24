@@ -55,6 +55,7 @@ class PlaybackService : MediaLibraryService() {
     private lateinit var player: ExoPlayer
     private var session: MediaLibrarySession? = null
     private var ticker: Job? = null
+    private val accountWatch = AccountWatch()
     private val bitmapExecutor = Executors.newSingleThreadExecutor()
 
     // Escucha en curso: si está abierta y cuánto se ha oído de verdad (sin contar pausas ni saltos).
@@ -90,9 +91,14 @@ class PlaybackService : MediaLibraryService() {
         scope.launch {
             graph.session.ready.first { it }
             graph.session.state.collect { state ->
-                if (state is SessionState.LoggedOut && player.mediaItemCount > 0) {
-                    // Primero se vacía la cola: así nada de la cuenta anterior se vuelve a guardar al parar.
+                // Sin sesión u otra cuenta: fuera la cola de la anterior.
+                if (accountWatch.onState(state, serverKey()) && player.mediaItemCount > 0) {
                     playOpen = false
+                    ticker?.cancel()
+                    ticker = null
+                    graph.playReporter.reset()
+                    graph.playbackSync.reset()
+                    // Primero se vacía la cola: así nada de la cuenta anterior se vuelve a guardar al parar.
                     player.clearMediaItems()
                     player.stop()
                 }
@@ -131,10 +137,14 @@ class PlaybackService : MediaLibraryService() {
     // --- escuchas ---
 
     /**
-     * ¿Hay cuenta? Con la sesión caducada (Expired) sí: los datos locales siguen siendo suyos (un inicio de sesión con
-     * otra cuenta los borra) y lo escuchado se manda al volver a entrar. Tras cerrar sesión, no.
+     * ¿Hay cuenta y la cola es suya? Con la sesión caducada (Expired) sí: los datos locales siguen siendo suyos (un
+     * inicio de sesión con otra cuenta los borra) y lo escuchado se manda al volver a entrar. Tras cerrar sesión,
+     * mientras se borra lo de una cuenta o si la cola es de otra cuenta (aún sin vaciar), no.
      */
-    private fun hasAccount() = graph.session.state.value !is SessionState.LoggedOut
+    private fun hasAccount() =
+        graph.hasAccount() && accountWatch.owns(graph.session.state.value, serverKey())
+
+    private fun serverKey() = graph.session.server()?.toString()
 
     private fun now() = SystemClock.elapsedRealtime()
 
@@ -272,6 +282,8 @@ class PlaybackService : MediaLibraryService() {
             controller: MediaSession.ControllerInfo,
         ): ListenableFuture<MediaSession.MediaItemsWithStartPosition> = scope.future {
             graph.session.restore()
+            // Por si el vigilante de la cuenta aún no ha visto la sesión recién cargada.
+            accountWatch.prime(graph.session.state.value, serverKey())
             val state = graph.playbackSync.resumeState() ?: throw IllegalStateException("No hay nada que reanudar")
             val items = itemsFor(state)
             if (items.isEmpty()) throw IllegalStateException("La cola guardada está vacía")

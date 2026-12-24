@@ -292,4 +292,62 @@ class SessionRepositoryTest {
         repo.onUnauthorized("tok-123")
         assertTrue(repo.state.value is SessionState.Expired)
     }
+
+    // --- nada se escribe mientras se borra lo de una cuenta ---
+
+    private fun queue(id: String) = dev.nimex.omniplayer.api.PlaybackState(
+        trackIds = listOf(id), tracks = null, order = listOf(0), index = 0, positionMs = 0, shuffle = false, repeat = "off",
+    )
+
+    /** Repositorio cuyo borrado intenta guardar la cola a mitad (como un guardado de cada 15 s que cae justo ahí). */
+    private fun repoQueGuardaDuranteElBorrado(): Pair<SessionRepository, dev.nimex.omniplayer.data.OmniDatabase> {
+        val ctx = ApplicationProvider.getApplicationContext<Context>()
+        val db = androidx.room.Room.inMemoryDatabaseBuilder(ctx, dev.nimex.omniplayer.data.OmniDatabase::class.java)
+            .allowMainThreadQueries().build()
+        lateinit var r: SessionRepository
+        val sync = dev.nimex.omniplayer.playback.PlaybackSync(
+            OmniApi(server.url("/"), OkHttpClient(), { null }),
+            db.playback(),
+            dev.nimex.omniplayer.playback.FakeConnectivity(false),
+            { 1L },
+            active = { r.canWriteLocal() },
+        )
+        r = newRepo(onLogout = {
+            logoutCalls++
+            sync.reset()
+            db.playback().save(dev.nimex.omniplayer.data.PlaybackSnapshotEntity(json = "{}", savedAt = 0, serverUpdatedAt = null))
+            db.clearAllTables()
+            sync.save(queue("vieja"))
+        })
+        repo = r
+        return r to db
+    }
+
+    @Test fun guardarDuranteElCierreDeSesionNoEscribeNada() = runTest {
+        val (r, db) = repoQueGuardaDuranteElBorrado()
+        enqueue(sessionJson)
+        r.login(serverUrl, "ana@x.org", "p")
+        assertTrue(r.canWriteLocal())
+        enqueue("", 204)
+        r.logout()
+        assertEquals(1, logoutCalls)
+        assertNull(db.playback().load())
+        assertFalse(r.canWriteLocal())
+        db.close()
+    }
+
+    @Test fun guardarDuranteElCambioDeCuentaNoEscribeNadaYLuegoSi() = runTest {
+        val (r, db) = repoQueGuardaDuranteElBorrado()
+        enqueue(sessionFor("a", "a@x.org"))
+        r.login(serverUrl, "a@x.org", "p")
+        r.onUnauthorized()
+        waitTokenGone()
+        assertTrue(r.canWriteLocal()) // caducada: sus datos siguen siendo suyos
+        enqueue(sessionFor("b", "b@x.org"))
+        assertTrue(r.login(serverUrl, "b@x.org", "p").isSuccess)
+        assertEquals(1, logoutCalls)
+        assertNull(db.playback().load())
+        assertTrue(r.canWriteLocal())
+        db.close()
+    }
 }

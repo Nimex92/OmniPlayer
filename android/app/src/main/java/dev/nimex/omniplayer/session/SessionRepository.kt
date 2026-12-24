@@ -52,6 +52,15 @@ class SessionRepository(
 
     fun token(): String? = token
 
+    /** Se está borrando lo de una cuenta (cerrar sesión o cambiar de cuenta): nadie debe escribir datos locales. */
+    @Volatile private var wiping = false
+
+    /**
+     * ¿Se pueden escribir datos locales de la cuenta actual (cola, escuchas)? No tras cerrar sesión ni mientras se
+     * borra lo de una cuenta. Con la sesión caducada, sí: los datos siguen siendo suyos.
+     */
+    fun canWriteLocal(): Boolean = !wiping && _state.value !is SessionState.LoggedOut
+
     /** Servidor de la sesión (se conserva aunque caduque). */
     fun server(): HttpUrl? = serverUrl?.toHttpUrlOrNull()
 
@@ -61,7 +70,11 @@ class SessionRepository(
         val s = store.load()
         if (s != null && s.wipePending) {
             // Un cierre de sesión dejó el borrado a medias: se reintenta y la sesión no se restaura.
-            wipeLocal()
+            try {
+                wipeLocal()
+            } finally {
+                wiping = false
+            }
             lastServer = s.serverUrl
         } else if (s != null) {
             serverUrl = s.serverUrl
@@ -123,6 +136,9 @@ class SessionRepository(
             Result.failure(LoginException(STORAGE_ERROR))
         } catch (e: IOException) {
             Result.failure(LoginException(STORAGE_ERROR))
+        } finally {
+            // Ya con la nueva cuenta en el estado (o sin cambiar nada si falló).
+            wiping = false
         }
     }
 
@@ -134,6 +150,8 @@ class SessionRepository(
      * cualquier caso; el error se anota en el log y no se propaga a la interfaz.
      */
     private suspend fun wipeLocal(): Boolean {
+        // Quien llama lo vuelve a poner a false cuando el estado ya refleja la cuenta nueva (o ninguna).
+        wiping = true
         store.markWipePending()
         return try {
             onLogout()
@@ -165,6 +183,7 @@ class SessionRepository(
         } finally {
             lastEmail = null
             _state.value = SessionState.LoggedOut
+            wiping = false
         }
     }
 
