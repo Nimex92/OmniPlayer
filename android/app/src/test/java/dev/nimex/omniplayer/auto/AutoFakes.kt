@@ -43,11 +43,15 @@ class AutoLibrary : Dispatcher() {
             "/api/v1/me/recent" -> json("""{"albums":[${albumJson("al2")}]}""")
             "/api/v1/me/likes/tracks" -> json("""{"tracks":${tracks(listOf("t3", "t1"))}}""")
             "/api/v1/me/playlists" -> json(
-                """{"items":[{"id":"pl1","name":"Para el coche","trackCount":2,"durationMs":1,"coverTrackIds":["t2"],
+                """{"items":[{"id":"pl1","name":"Para correr","trackCount":2,"durationMs":1,"coverTrackIds":["t2"],
                    "createdAt":1,"updatedAt":1}]}""",
             )
+            "/api/v1/me/saved-playlists" -> json(
+                """{"items":[{"id":"pl2","name":"Ruta","trackCount":3,"durationMs":1,"coverTrackIds":["t3"],
+                   "createdAt":1,"updatedAt":1,"owner":{"id":"u2","name":"Ana"},"isPublic":true,"saved":true}]}""",
+            )
             "/api/v1/playlists/pl1" -> json(
-                """{"playlist":{"id":"pl1","name":"Para el coche","trackCount":2,"durationMs":1,"coverTrackIds":[],
+                """{"playlist":{"id":"pl1","name":"Para correr","trackCount":2,"durationMs":1,"coverTrackIds":[],
                    "createdAt":1,"updatedAt":1,"entries":[${
                     listOf("t2", "t5").mapIndexed { i, id -> """{"id":$i,"track":${trackJson(id)},"addedAt":1}""" }
                         .joinToString(",")

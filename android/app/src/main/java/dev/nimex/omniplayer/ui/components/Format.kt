@@ -26,3 +26,11 @@ fun formatBytes(bytes: Long): String {
         else -> "$bytes B"
     }
 }
+
+/** Rótulo de una colección descargada: «Lista · de Ana» si es de otra persona. */
+fun downloadedLabel(key: String, ownerName: String? = null) = when {
+    key == "likes" -> "Lista"
+    key.startsWith("album:") -> "Álbum"
+    key.startsWith("playlist:") -> if (ownerName != null) "Lista · de $ownerName" else "Lista"
+    else -> "Canción"
+}

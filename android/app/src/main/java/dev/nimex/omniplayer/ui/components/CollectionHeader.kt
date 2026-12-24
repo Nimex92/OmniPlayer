@@ -1,6 +1,10 @@
 package dev.nimex.omniplayer.ui.components
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.wrapContentHeight
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -37,6 +41,9 @@ fun CollectionHeader(
     onShuffle: (() -> Unit)?,
     modifier: Modifier = Modifier,
     coverShape: Shape = RoundedCornerShape(12.dp),
+    /** «de Ana», pulsable si hay [onByline] (la lista es de otra persona). */
+    byline: String? = null,
+    onByline: (() -> Unit)? = null,
     extra: @Composable () -> Unit = {},
 ) {
     Column(
@@ -61,7 +68,21 @@ fun CollectionHeader(
         if (subtitle.isNotEmpty()) {
             Text(subtitle, color = OmniColors.Haze, style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center)
         }
-        Spacer(Modifier.height(14.dp))
+        if (byline != null) {
+            Text(
+                byline,
+                color = OmniColors.Lilac,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.SemiBold,
+                textAlign = TextAlign.Center,
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .then(if (onByline != null) Modifier.clickable(role = Role.Button, onClick = onByline) else Modifier)
+                    .wrapContentHeight(Alignment.CenterVertically),
+            )
+        } else {
+            Spacer(Modifier.height(14.dp))
+        }
         Row(
             Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(12.dp),

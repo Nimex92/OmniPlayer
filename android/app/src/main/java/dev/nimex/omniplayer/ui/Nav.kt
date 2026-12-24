@@ -86,7 +86,11 @@ fun OmniNavHost(
         composable(Routes.ARTIST) {
             ArtistScreen(it.arguments?.getString("id").orEmpty(), back, openAlbum)
         }
-        composable(Routes.PLAYLIST) { PlaylistScreen(it.arguments?.getString("id").orEmpty(), back) }
+        composable(Routes.PLAYLIST) { PlaylistScreen(
+                it.arguments?.getString("id").orEmpty(), back,
+                onOpenUser = { id -> nav.navigate(Routes.user(id)) },
+            )
+        }
         composable(Routes.LIKES) { LikesScreen(back) }
         composable(Routes.DOWNLOADS) { DownloadsScreen(onBack = back, onOpenDownloaded = onOpenDownloaded) }
         composable(Routes.PROFILE) {

@@ -3,6 +3,7 @@ package dev.nimex.omniplayer.ui.collection
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dev.nimex.omniplayer.api.LibraryApi
+import dev.nimex.omniplayer.api.PlaylistOwner
 import dev.nimex.omniplayer.api.Track
 import dev.nimex.omniplayer.data.OfflineLibrary
 import dev.nimex.omniplayer.downloads.DownloadControls
@@ -47,6 +48,13 @@ data class CollectionState(
     val error: String? = null,
     val offline: Boolean = false,
     val download: DownloadUi = DownloadUi(),
+    /** Dueño de la lista si es de otra persona (o el tuyo); null en álbumes y «Tus me gusta». */
+    val owner: PlaylistOwner? = null,
+    /** Lista tuya (o sin dueño): puedes hacerla pública. */
+    val mine: Boolean = true,
+    val isPublic: Boolean = false,
+    /** Lista de otra persona guardada en tu biblioteca. */
+    val saved: Boolean = false,
 )
 
 /** Álbum, lista o «Tus me gusta»: cabecera, canciones, descarga y ♥. Sin red, lo descargado de la colección. */
@@ -61,6 +69,8 @@ class CollectionViewModel(
     private val messages: Messages,
     /** Ámbito de la app para el ♥ (null en las pruebas: el del `ViewModel`). */
     private val appScope: CoroutineScope? = null,
+    /** Tu id de usuario: una lista con otro dueño es ajena. */
+    private val myId: String? = null,
 ) : ViewModel() {
     val key: String = when (kind) {
         CollectionKind.ALBUM -> "album:$id"
@@ -112,7 +122,9 @@ class CollectionViewModel(
             }
             // Sin red (o el servidor no responde): lo descargado de esta colección.
             val tracks = attempt { offline.tracksOf(key) }.orEmpty()
-            val title = attempt { offline.collections.first().firstOrNull { it.key == key }?.title }
+            val stored = attempt { offline.collections.first().firstOrNull { it.key == key } }
+            val title = stored?.title
+            val ownerName = stored?.ownerName
             _state.update {
                 it.copy(
                     loading = false,
@@ -121,6 +133,9 @@ class CollectionViewModel(
                     subtitle = countLabel(tracks.size),
                     coverTrackId = it.coverTrackId ?: tracks.firstOrNull { t -> t.hasCover }?.id,
                     tracks = tracks,
+                    // Sin red no se sabe el id del dueño: solo se muestra su nombre.
+                    owner = ownerName?.let { n -> PlaylistOwner("", n) },
+                    mine = ownerName == null,
                     error = when {
                         tracks.isNotEmpty() -> null
                         online -> "No se ha podido cargar."
@@ -150,6 +165,10 @@ class CollectionViewModel(
                 subtitle = "${countLabel(tracks.size)} · ${formatDuration(p.durationMs)}",
                 coverTrackId = p.coverTrackIds.firstOrNull() ?: tracks.firstOrNull { it.hasCover }?.id,
                 tracks = tracks,
+                owner = p.owner,
+                mine = p.owner == null || p.owner.id == myId,
+                isPublic = p.isPublic,
+                saved = p.saved,
             )
         }
         CollectionKind.LIKES -> {
@@ -173,7 +192,7 @@ class CollectionViewModel(
                 if (s.download.marked) {
                     downloads.unmark(key)
                 } else {
-                    downloads.mark(key, s.title, s.coverTrackId)
+                    downloads.mark(key, s.title, s.coverTrackId, ownerName = s.owner?.name.takeIf { !s.mine })
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -181,6 +200,46 @@ class CollectionViewModel(
                 messages.show("No se ha podido descargar. Comprueba la conexión.")
             } finally {
                 _state.update { it.copy(download = it.download.copy(busy = false)) }
+            }
+        }
+    }
+
+    /** Hace pública o privada una lista tuya; si el servidor no responde, el interruptor vuelve atrás. */
+    fun setPublic(value: Boolean) {
+        val before = _state.value.isPublic
+        if (before == value) return
+        _state.update { it.copy(isPublic = value) }
+        viewModelScope.launch {
+            try {
+                api.setPlaylistPublic(id!!, value)
+                messages.show(if (value) "Ahora la lista es pública" else "Ahora la lista es privada")
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _state.update { it.copy(isPublic = before) }
+                messages.show("No se ha podido cambiar. Comprueba la conexión.")
+            }
+        }
+    }
+
+    /** Guarda o quita de tu biblioteca una lista de otra persona; al quitarla también se borra su descarga. */
+    fun toggleSaved() {
+        val s = _state.value
+        val save = !s.saved
+        viewModelScope.launch {
+            try {
+                if (save) {
+                    api.savePlaylist(id!!)
+                } else {
+                    api.unsavePlaylist(id!!)
+                    if (s.download.marked) downloads.unmark(key)
+                }
+                _state.update { it.copy(saved = save) }
+                messages.show(if (save) "Guardada en tu biblioteca" else "Quitada de tu biblioteca")
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                messages.show("No se ha podido cambiar. Comprueba la conexión.")
             }
         }
     }

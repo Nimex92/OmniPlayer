@@ -97,9 +97,15 @@ fun LibraryScreen(
         if (s.loading) item(key = "cargando") { Loading() }
         s.error?.let { item(key = "error") { ErrorBox(it, onRetry = vm::load) } }
         when (tab) {
-            0 -> items(s.playlists, key = { "p-${it.id}" }) { p ->
-                ItemRow(p.name, "Lista · ${countLabel(p.trackCount)}", p.coverTrackIds.firstOrNull(), RoundedCornerShape(6.dp)) {
-                    onOpenPlaylist(p.id)
+            0 -> {
+                items(s.playlists, key = { "p-${it.id}" }) { p ->
+                    ItemRow(p.name, "Lista · ${countLabel(p.trackCount)}", p.coverTrackIds.firstOrNull(), RoundedCornerShape(6.dp)) {
+                        onOpenPlaylist(p.id)
+                    }
+                }
+                items(s.saved, key = { "g-${it.id}" }) { p ->
+                    val by = p.owner?.name?.let { "Lista · de $it" } ?: "Lista"
+                    ItemRow(p.name, by, p.coverTrackIds.firstOrNull(), RoundedCornerShape(6.dp)) { onOpenPlaylist(p.id) }
                 }
             }
             1 -> items(s.artists, key = { "ar-${it.id}" }) { a ->

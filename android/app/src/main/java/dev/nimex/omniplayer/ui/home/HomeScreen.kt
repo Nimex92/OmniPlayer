@@ -1,7 +1,11 @@
 package dev.nimex.omniplayer.ui.home
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -25,6 +29,7 @@ import dev.nimex.omniplayer.ui.LocalDeps
 import dev.nimex.omniplayer.ui.components.ArtistCard
 import dev.nimex.omniplayer.ui.components.Avatar
 import dev.nimex.omniplayer.ui.components.CoverCard
+import dev.nimex.omniplayer.ui.components.downloadedLabel
 import dev.nimex.omniplayer.ui.components.ErrorBox
 import dev.nimex.omniplayer.ui.components.GradientPlayButton
 import dev.nimex.omniplayer.ui.components.Loading
@@ -63,12 +68,17 @@ fun HomeScreen(
                 )
                 val account by deps.account.collectAsStateWithLifecycle()
                 account?.let { a ->
-                    Avatar(
-                        a.name, a.avatarVersion?.let { deps.avatarUrl(a.id, it) }, 36.dp,
+                    // El dibujo mide 36 dp; el área que se pulsa, 48 dp.
+                    Box(
                         Modifier
+                            .size(48.dp)
+                            .clip(CircleShape)
                             .semantics(mergeDescendants = true) { contentDescription = "Tu perfil" }
                             .clickable(role = Role.Button, onClick = onOpenProfile),
-                    )
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Avatar(a.name, a.avatarVersion?.let { deps.avatarUrl(a.id, it) }, 36.dp)
+                    }
                 }
                 IconButton(onClick = onOpenDownloads) {
                     Icon(OmniIcons.Download, contentDescription = "Descargas y ajustes", tint = OmniColors.Fog)
@@ -104,18 +114,11 @@ fun HomeScreen(
             CoverCard(a.title, a.artist, a.coverTrackId, onClick = { onOpenAlbum(a.id) })
         }
         shelf("Descargado", s.downloaded) { _, c ->
-            CoverCard(c.title, downloadedLabel(c.key), c.coverTrackId, onClick = { onOpenDownloaded(c.key) })
+            CoverCard(c.title, downloadedLabel(c.key, c.ownerName), c.coverTrackId, onClick = { onOpenDownloaded(c.key) })
         }
         if (s.offline && s.downloaded.isEmpty()) {
             item(key = "nada") { ErrorBox("Aún no has descargado nada.") }
         }
         item(key = "fin") { androidx.compose.foundation.layout.Spacer(Modifier.padding(12.dp)) }
     }
-}
-
-private fun downloadedLabel(key: String) = when {
-    key == "likes" -> "Lista"
-    key.startsWith("album:") -> "Álbum"
-    key.startsWith("playlist:") -> "Lista"
-    else -> "Canción"
 }

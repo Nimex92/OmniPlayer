@@ -32,6 +32,8 @@ import dev.nimex.omniplayer.api.LibraryApi
 import dev.nimex.omniplayer.api.MyProfile
 import dev.nimex.omniplayer.api.Playlist
 import dev.nimex.omniplayer.api.PlaylistDetail
+import dev.nimex.omniplayer.api.PlaylistEntry
+import dev.nimex.omniplayer.api.PlaylistOwner
 import dev.nimex.omniplayer.api.Recommendations
 import dev.nimex.omniplayer.api.SearchResult
 import dev.nimex.omniplayer.api.TopArtist
@@ -90,14 +92,22 @@ private class SampleLibrary : LibraryApi {
         Playlist("pl1", "Para correr", 3, 600_000, listOf("t9"), 1, 1, isPublic = true),
         Playlist("pl2", "Solo para mí", 2, 400_000, listOf("t1"), 1, 1),
     )
-    override suspend fun playlist(id: String): PlaylistDetail = throw IOException("no usada")
+    private val ajena = Playlist(
+        "pl9", "Ruta del Cantábrico", 2, 400_000, listOf("t5"), 1, 1,
+        owner = PlaylistOwner("u2", "Ana"), isPublic = true, saved = false,
+    )
+    override suspend fun playlist(id: String): PlaylistDetail = PlaylistDetail(
+        ajena.id, ajena.name, 2, ajena.durationMs, ajena.coverTrackIds, 1, 1,
+        entries = byId("t5", "t6").mapIndexed { i, t -> PlaylistEntry(i.toLong(), t, 1) },
+        owner = ajena.owner, isPublic = true, saved = false,
+    )
     override suspend fun albums(offset: Int, limit: Int, sort: String) = albums
     override suspend fun album(id: String) = albums.first { it.id == id } to tracks.filter { it.albumId == id }
     override suspend fun artists() = names.keys.map(::artistOf)
     override suspend fun artist(id: String) = artistOf(id) to albums.filter { it.artistId == id }
     override suspend fun artistTop(id: String) = tracks.filter { it.artistId == id }
     override suspend fun search(q: String) = SearchResult(tracks = tracks.filter { it.title.contains(q, true) })
-    override suspend fun savedPlaylists(): List<Playlist> = emptyList()
+    override suspend fun savedPlaylists(): List<Playlist> = listOf(ajena)
     override suspend fun setPlaylistPublic(id: String, isPublic: Boolean): Playlist = throw IOException("no usada")
     override suspend fun savePlaylist(id: String) = Unit
     override suspend fun unsavePlaylist(id: String) = Unit
@@ -303,6 +313,20 @@ class ScreensTest {
         buttons[buttons.fetchSemanticsNodes().size - 1].performClick()
         compose.waitForIdle()
         assertEquals(1, loggedOut.size)
+    }
+
+    @Test
+    fun listaAjena() {
+        library.tracks.forEach { coverFile(it.id) }
+        compose.setContent { OmniTheme { OmniShell(deps(), userName = "Lucía Prieto") } }
+        waitFor("Tu mix")
+        compose.onNodeWithText("Biblioteca").performClick()
+        waitFor("Lista · de Ana")
+        compose.onNodeWithText("Ruta del Cantábrico").performClick()
+        waitFor("Guardar en tu biblioteca")
+        compose.onNodeWithText("de Ana").assertExists()
+        compose.onAllNodes(hasText("Pública")).assertCountEquals(0)
+        shot("lista-ajena")
     }
 
     @Test

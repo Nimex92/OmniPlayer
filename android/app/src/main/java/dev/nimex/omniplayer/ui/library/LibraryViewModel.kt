@@ -20,6 +20,8 @@ data class LibraryState(
     val loading: Boolean = false,
     val error: String? = null,
     val playlists: List<Playlist> = emptyList(),
+    /** Listas de otras personas guardadas en tu biblioteca. */
+    val saved: List<Playlist> = emptyList(),
     val artists: List<Artist> = emptyList(),
     val albums: List<Album> = emptyList(),
 )
@@ -45,9 +47,11 @@ class LibraryViewModel(
         viewModelScope.launch {
             _state.update { it.copy(loading = true, error = null) }
             val playlists = async { attempt { api.playlists() } }
+            val saved = async { attempt { api.savedPlaylists() } }
             val artists = async { attempt { api.artists() } }
             val albums = async { attempt { api.albums(0, 500, "title") } }
             val p = playlists.await()
+            val sv = saved.await()
             val ar = artists.await()
             val al = albums.await()
             _state.update {
@@ -55,6 +59,7 @@ class LibraryViewModel(
                     loading = false,
                     error = if (p == null && ar == null && al == null) "No se ha podido cargar la biblioteca." else null,
                     playlists = p ?: it.playlists,
+                    saved = sv ?: it.saved,
                     artists = ar ?: it.artists,
                     albums = al ?: it.albums,
                 )

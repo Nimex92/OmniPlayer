@@ -24,6 +24,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import dev.nimex.omniplayer.ui.LocalDeps
 import dev.nimex.omniplayer.ui.components.Avatar
 import dev.nimex.omniplayer.ui.theme.OmniColors
 import kotlinx.coroutines.Dispatchers
@@ -47,12 +48,13 @@ fun EditProfileDialog(
     onDismiss: () -> Unit,
 ) {
     val context = LocalContext.current
+    val messages = LocalDeps.current.messages
     val scope = rememberCoroutineScope()
     var text by remember { mutableStateOf(name) }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) scope.launch {
             val (bytes, type) = withContext(Dispatchers.IO) { readPhoto(context, uri) }
-            if (bytes != null) onPickPhoto(bytes, type)
+            if (bytes != null) onPickPhoto(bytes, type) else messages.show("No se ha podido leer la foto.")
         }
     }
     val valid = text.trim().length in 1..MAX_NAME

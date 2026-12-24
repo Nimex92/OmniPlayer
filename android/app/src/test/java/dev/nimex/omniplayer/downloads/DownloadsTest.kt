@@ -44,6 +44,7 @@ class FakeLibrary : Dispatcher() {
     @Volatile var likes: List<String> = listOf("t1")
     @Volatile var playlist: List<String> = listOf("t2", "t5")
     @Volatile var albumGone = false
+    @Volatile var sharedGone = false
 
     fun trackJson(id: String) =
         """{"id":"$id","title":"Canción $id","artist":"Artista","album":"Disco","albumId":"al1","artistId":"ar1",
@@ -69,6 +70,13 @@ class FakeLibrary : Dispatcher() {
                     playlist.mapIndexed { i, id -> """{"id":$i,"track":${trackJson(id)},"addedAt":1}""" }
                         .joinToString(",")
                 }]}}""",
+            )
+            path == "/api/v1/playlists/pl2" && sharedGone -> MockResponse().setResponseCode(404)
+                .setBody("""{"error":"No existe esa lista."}""")
+            path == "/api/v1/playlists/pl2" -> json(
+                """{"playlist":{"id":"pl2","name":"Ruta","trackCount":1,"durationMs":1,"coverTrackIds":[],
+                   "createdAt":1,"updatedAt":1,"owner":{"id":"u2","name":"Ana"},"isPublic":true,"saved":true,
+                   "entries":[{"id":0,"track":${trackJson("t5")},"addedAt":1}]}}""",
             )
             path.startsWith("/api/v1/tracks/") && path.count { it == '/' } == 4 ->
                 json(trackJson(path.substringAfterLast('/')))
@@ -198,6 +206,22 @@ class DownloadsTest {
         downloads.refreshAll()
         assertFalse(downloads.isMarked("album:al1").first())
         assertFalse(t1.exists())
+    }
+
+    @Test fun unaListaAjenaQueSuDuenoHacePrivadaSeQuitaAlSincronizar() = runBlocking {
+        downloads.mark("playlist:pl2", "Ruta", null, ownerName = "Ana")
+        val t5 = downloaded("t5")
+        library.sharedGone = true
+        downloads.refreshAll()
+        assertFalse(downloads.isMarked("playlist:pl2").first())
+        assertFalse(t5.exists())
+    }
+
+    @Test fun unaListaAjenaQueSigueSiendoPublicaConservaAlDueno() = runBlocking {
+        downloads.mark("playlist:pl2", "Ruta", null, ownerName = "Ana")
+        downloads.refreshAll()
+        assertTrue(downloads.isMarked("playlist:pl2").first())
+        assertEquals("Ana", db.collections().list().single { it.key == "playlist:pl2" }.ownerName)
     }
 
     @Test fun removeAllBorraColeccionesArchivosYTrabajos() = runBlocking {

@@ -169,9 +169,18 @@ class BrowseTree(
         }
         parentId == PLAYLISTS -> {
             requireOnline()
-            remote { api.playlists() }.map {
+            val own = remote { api.playlists() }
+            // Las guardadas de otras personas van después; si fallan solo ellas, se sirven las propias.
+            val saved = try {
+                remote { api.savedPlaylists() }
+            } catch (e: BrowseException) {
+                emptyList()
+            }
+            (own.map { it to false } + saved.map { it to true }).map { (it, theirs) ->
+                val count = "${it.trackCount} canciones"
                 folder(
-                    "$PLAYLIST${it.id}", it.name, subtitle = "${it.trackCount} canciones",
+                    "$PLAYLIST${it.id}", it.name,
+                    subtitle = if (theirs && it.owner != null) "de ${it.owner.name} · $count" else count,
                     coverTrackId = it.coverTrackIds.firstOrNull(), mediaType = MediaMetadata.MEDIA_TYPE_PLAYLIST,
                 )
             }

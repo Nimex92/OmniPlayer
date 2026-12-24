@@ -51,10 +51,15 @@ class FakeLibraryApi : LibraryApi {
     var mixTracks = listOf(track("t1"), track("t2"))
     var albumTracks = listOf(track("t1"), track("t2"), track("t3"))
     var searchResult = SearchResult(tracks = listOf(track("s1")))
+    var playlistDetail: PlaylistDetail? = null
+    var savedLists: List<Playlist> = emptyList()
+
+    /** Llamadas (por su nombre, sin los argumentos) que fallan aunque el resto funcione. */
+    val failingOn = mutableSetOf<String>()
 
     private fun hit(name: String) {
         calls += name
-        if (failing) throw IOException("Sin red")
+        if (failing || name.substringBefore(':') in failingOn) throw IOException("Sin red")
     }
 
     override suspend fun mix(): List<Track> { hit("mix"); return mixTracks }
@@ -74,7 +79,9 @@ class FakeLibraryApi : LibraryApi {
     }
     override suspend fun unlike(trackId: String) = hit("unlike:$trackId")
     override suspend fun playlists(): List<Playlist> { hit("playlists"); return emptyList() }
-    override suspend fun playlist(id: String): PlaylistDetail { hit("playlist:$id"); throw IOException("no") }
+    override suspend fun playlist(id: String): PlaylistDetail {
+        hit("playlist:$id"); return playlistDetail ?: throw IOException("no")
+    }
     override suspend fun albums(offset: Int, limit: Int, sort: String): List<Album> {
         hit("albums"); return listOf(sampleAlbum("al1"))
     }
@@ -85,7 +92,7 @@ class FakeLibraryApi : LibraryApi {
     }
     override suspend fun artistTop(id: String): List<Track> { hit("artistTop:$id"); return emptyList() }
     override suspend fun search(q: String): SearchResult { hit("search:$q"); return searchResult }
-    override suspend fun savedPlaylists(): List<Playlist> { hit("savedPlaylists"); return emptyList() }
+    override suspend fun savedPlaylists(): List<Playlist> { hit("savedPlaylists"); return savedLists }
     override suspend fun setPlaylistPublic(id: String, isPublic: Boolean): Playlist {
         hit("setPlaylistPublic:$id:$isPublic")
         return Playlist(id, "Lista", 0, 0, emptyList(), 1, 1, isPublic = isPublic)
@@ -125,6 +132,8 @@ class FakeOffline : OfflineLibrary {
 class FakeDownloads : DownloadControls {
     val marked = MutableStateFlow<Set<String>>(emptySet())
     val marks = mutableListOf<Triple<String, String, String?>>()
+    val owners = mutableMapOf<String, String?>()
+    val unmarks = mutableListOf<String>()
     val perKey = mutableMapOf<String, MutableStateFlow<DownloadSummary>>()
     var failing = false
 
@@ -138,9 +147,10 @@ class FakeDownloads : DownloadControls {
     override suspend fun mark(key: String, title: String, coverTrackId: String?, ownerName: String?) {
         if (failing) throw IOException("Sin red")
         marks += Triple(key, title, coverTrackId)
+        owners[key] = ownerName
         marked.value = marked.value + key
     }
-    override suspend fun unmark(key: String) { marked.value = marked.value - key }
+    override suspend fun unmark(key: String) { unmarks += key; marked.value = marked.value - key }
     override suspend fun removeAll() { marked.value = emptySet() }
     override suspend fun setUseMobileData(value: Boolean) = Unit
     override suspend fun retry() = Unit

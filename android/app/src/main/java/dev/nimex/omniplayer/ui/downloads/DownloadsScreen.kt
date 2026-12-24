@@ -37,6 +37,7 @@ import dev.nimex.omniplayer.ui.LocalDeps
 import dev.nimex.omniplayer.ui.components.BackBar
 import dev.nimex.omniplayer.ui.components.ConfirmDialog
 import dev.nimex.omniplayer.ui.components.Cover
+import dev.nimex.omniplayer.ui.components.downloadedLabel
 import dev.nimex.omniplayer.ui.components.SectionTitle
 import dev.nimex.omniplayer.ui.components.formatBytes
 import dev.nimex.omniplayer.ui.theme.OmniColors
@@ -94,10 +95,13 @@ fun DownloadsScreen(onBack: () -> Unit, onOpenDownloaded: (String) -> Unit) {
             ) {
                 Cover(c.coverTrackId, Modifier.size(48.dp), RoundedCornerShape(6.dp))
                 Spacer(Modifier.width(12.dp))
-                Text(
-                    c.title, color = OmniColors.Fog, modifier = Modifier.weight(1f), maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                Column(Modifier.weight(1f)) {
+                    Text(c.title, color = OmniColors.Fog, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(
+                        downloadedLabel(c.key, c.ownerName), color = OmniColors.Haze,
+                        style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    )
+                }
                 TextButton(onClick = { vm.remove(c.key) }) { Text("Quitar", color = OmniColors.Haze) }
             }
         }

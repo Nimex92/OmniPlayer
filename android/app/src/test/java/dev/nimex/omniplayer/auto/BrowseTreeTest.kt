@@ -132,11 +132,18 @@ class BrowseTreeTest {
 
     @Test fun listasMeGustaArtistasYAlbumes() = runBlocking {
         assertEquals(listOf("likes#t3", "likes#t1"), tree.children("likes").ids())
-        assertEquals(listOf("playlist:pl1"), tree.children("playlists").ids())
+        assertEquals(listOf("playlist:pl1", "playlist:pl2"), tree.children("playlists").ids())
         assertEquals(listOf("playlist:pl1#t2", "playlist:pl1#t5"), tree.children("playlist:pl1").ids())
         assertEquals(listOf("album:al1"), tree.children("artist:ar1").ids())
         assertEquals(listOf("album:al1", "album:al2"), tree.children("albums").ids())
         assertEquals(5, tree.children("artists").size)
+    }
+
+    @Test fun listasIncluyenLasGuardadasConSuDueno() = runBlocking {
+        val items = tree.children("playlists")
+        assertEquals(listOf("Para correr", "Ruta"), items.titles())
+        assertTrue(items[1].mediaMetadata.subtitle.toString().startsWith("de Ana"))
+        assertEquals("de Ana · 3 canciones", items[1].mediaMetadata.subtitle.toString())
     }
 
     @Test fun lasListasGrandesSePaginan() = runBlocking {
