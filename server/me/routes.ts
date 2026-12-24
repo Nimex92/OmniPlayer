@@ -5,7 +5,8 @@ import { HttpError, int, str } from '../http.ts';
 import { newId } from '../security.ts';
 import { toTrack, TRACK_COLS, type TrackViewRow } from '../library/routes.ts';
 import { playlistStore, type PlaylistRow } from './playlists.ts';
-import type { Playback, Repeat, Track } from '../../src/api/types.ts';
+import { loadPlayback } from './playback.ts';
+import type { Repeat } from '../../src/api/types.ts';
 
 const MAX_QUEUE = 1000;
 const MAX_ADD = 500;
@@ -195,42 +196,7 @@ export function meRoutes(db: DatabaseSync, auth: Auth, now: () => number = Date.
 
   // ── Seguir por donde iba ────────────────────────────────────────────────────
 
-  r.get('/me/playback', (c) => {
-    const row = db.prepare('SELECT * FROM playback WHERE user_id = ?').get(c.get('user').id) as
-      | { track_ids: string; play_order: string; idx: number; position_ms: number; shuffle: number; repeat: Repeat; device: string | null; updated_at: number }
-      | undefined;
-    if (!row) return c.json({ playback: null });
-    const ids = JSON.parse(row.track_ids) as string[];
-    const order = JSON.parse(row.play_order) as number[];
-    const found = new Map<string, Track>();
-    const rows = db.prepare(`SELECT ${cols} FROM tracks_view v WHERE v.available = 1 AND v.id IN (SELECT value FROM json_each(?))`).all(row.track_ids) as unknown as TrackViewRow[];
-    for (const x of rows) found.set(x.id, toTrack(x));
-
-    // Se quitan las que ya no están, renumerando; la que sonaba se conserva, o se pasa a la siguiente que quede.
-    const newIndexOf = new Map<number, number>();
-    const tracks: Track[] = [];
-    ids.forEach((id, i) => {
-      const t = found.get(id);
-      if (t) {
-        newIndexOf.set(i, tracks.length);
-        tracks.push(t);
-      }
-    });
-    if (!tracks.length) return c.json({ playback: null });
-    const newOrder = order.filter((i) => newIndexOf.has(i)).map((i) => newIndexOf.get(i)!);
-    const playing = order[row.idx];
-    let index: number;
-    let positionMs = row.position_ms;
-    if (playing !== undefined && newIndexOf.has(playing)) {
-      index = newOrder.indexOf(newIndexOf.get(playing)!);
-    } else {
-      const after = order.slice(row.idx + 1).find((i) => newIndexOf.has(i));
-      index = after !== undefined ? newOrder.indexOf(newIndexOf.get(after)!) : newOrder.length - 1;
-      positionMs = 0;
-    }
-    const playback: Playback = { tracks, order: newOrder, index, positionMs, shuffle: row.shuffle === 1, repeat: row.repeat, device: row.device, updatedAt: row.updated_at };
-    return c.json({ playback });
-  });
+  r.get('/me/playback', (c) => c.json({ playback: loadPlayback(db, c.get('user').id) }));
 
   r.put('/me/playback', async (c) => {
     const b = await readJson(c);

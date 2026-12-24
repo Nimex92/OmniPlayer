@@ -1,0 +1,166 @@
+{
+  "client": {
+    "hello": {
+      "type": "hello",
+      "device": { "id": "3f1c2a9e-0000-4000-8000-000000000001", "name": "Chrome en Linux", "kind": "computer" },
+      "conn": "9b2e7d41-0000-4000-8000-000000000002"
+    },
+    "state": {
+      "type": "state",
+      "state": {
+        "trackIds": ["0a1b2c3d4e5f60718293a4b5c6d7e8f9", "1f2e3d4c5b6a79881726354453627180"],
+        "order": [1, 0],
+        "index": 0,
+        "positionMs": 42000,
+        "playing": true,
+        "shuffle": true,
+        "repeat": "all",
+        "volume": 0.8
+      }
+    },
+    "progress": { "type": "progress", "positionMs": 47000, "playing": true },
+    "command_seek": { "type": "command", "command": { "kind": "seek", "positionMs": 90000 } },
+    "command_playQueue": {
+      "type": "command",
+      "command": {
+        "kind": "playQueue",
+        "trackIds": ["0a1b2c3d4e5f60718293a4b5c6d7e8f9", "1f2e3d4c5b6a79881726354453627180"],
+        "index": 1,
+        "shuffle": false
+      }
+    },
+    "transfer": { "type": "transfer", "to": "3f1c2a9e-0000-4000-8000-000000000001" },
+    "rename": { "type": "rename", "name": "Sobremesa-PC" },
+    "pong": { "type": "pong" }
+  },
+  "server": {
+    "devices": {
+      "type": "devices",
+      "devices": [
+        { "id": "3f1c2a9e-0000-4000-8000-000000000001", "name": "Chrome en Linux", "kind": "computer" },
+        { "id": "7c4d8e2b-0000-4000-8000-000000000003", "name": "Xiaomi 14T", "kind": "phone" }
+      ],
+      "activeId": "3f1c2a9e-0000-4000-8000-000000000001",
+      "here": false
+    },
+    "state": {
+      "type": "state",
+      "deviceId": "3f1c2a9e-0000-4000-8000-000000000001",
+      "state": {
+        "track": {
+          "id": "1f2e3d4c5b6a79881726354453627180",
+          "title": "Numb",
+          "artist": "Linkin Park",
+          "album": "Meteora",
+          "albumId": "TWV0ZW9yYQ",
+          "artistId": "TGlua2luIFBhcms",
+          "trackNo": 13,
+          "discNo": 1,
+          "durationMs": 185000,
+          "codec": "flac",
+          "bitrate": 1024000,
+          "hasCover": true,
+          "hasVideo": false,
+          "videoSync": null
+        },
+        "index": 0,
+        "length": 2,
+        "positionMs": 42000,
+        "playing": true,
+        "shuffle": true,
+        "repeat": "all",
+        "volume": 0.8
+      }
+    },
+    "command_next": { "type": "command", "command": { "kind": "next" } },
+    "command_playQueue": {
+      "type": "command",
+      "command": {
+        "kind": "playQueue",
+        "tracks": [
+          {
+            "id": "0a1b2c3d4e5f60718293a4b5c6d7e8f9",
+            "title": "Papercut",
+            "artist": "Linkin Park",
+            "album": "Hybrid Theory",
+            "albumId": "SHlicmlkIFRoZW9yeQ",
+            "artistId": "TGlua2luIFBhcms",
+            "trackNo": 1,
+            "discNo": 1,
+            "durationMs": 184000,
+            "codec": "flac",
+            "bitrate": 1024000,
+            "hasCover": true,
+            "hasVideo": false,
+            "videoSync": null
+          }
+        ],
+        "index": 0,
+        "shuffle": false
+      }
+    },
+    "takeover": {
+      "type": "takeover",
+      "playback": {
+        "tracks": [
+          {
+            "id": "0a1b2c3d4e5f60718293a4b5c6d7e8f9",
+            "title": "Papercut",
+            "artist": "Linkin Park",
+            "album": "Hybrid Theory",
+            "albumId": "SHlicmlkIFRoZW9yeQ",
+            "artistId": "TGlua2luIFBhcms",
+            "trackNo": 1,
+            "discNo": 1,
+            "durationMs": 184000,
+            "codec": "flac",
+            "bitrate": 1024000,
+            "hasCover": true,
+            "hasVideo": false,
+            "videoSync": null
+          }
+        ],
+        "order": [0],
+        "index": 0,
+        "positionMs": 42000,
+        "shuffle": false,
+        "repeat": "off",
+        "device": "Chrome en Linux",
+        "updatedAt": 1766570400000
+      },
+      "play": true
+    },
+    "ended": {
+      "type": "ended",
+      "playback": {
+        "tracks": [
+          {
+            "id": "0a1b2c3d4e5f60718293a4b5c6d7e8f9",
+            "title": "Papercut",
+            "artist": "Linkin Park",
+            "album": "Hybrid Theory",
+            "albumId": "SHlicmlkIFRoZW9yeQ",
+            "artistId": "TGlua2luIFBhcms",
+            "trackNo": 1,
+            "discNo": 1,
+            "durationMs": 184000,
+            "codec": "flac",
+            "bitrate": 1024000,
+            "hasCover": true,
+            "hasVideo": false,
+            "videoSync": null
+          }
+        ],
+        "order": [0],
+        "index": 0,
+        "positionMs": 42000,
+        "shuffle": false,
+        "repeat": "off",
+        "device": "Chrome en Linux",
+        "updatedAt": 1766570400000
+      }
+    },
+    "ping": { "type": "ping" },
+    "error": { "type": "error", "message": "No hay ningún dispositivo sonando." }
+  }
+}
