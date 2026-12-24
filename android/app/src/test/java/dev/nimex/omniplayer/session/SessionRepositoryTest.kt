@@ -63,10 +63,10 @@ class SessionRepositoryTest {
         job.cancel()
     }
 
-    private fun newRepo(): SessionRepository = SessionRepository(
-        SessionStore(dataStore, FakeCipher()),
+    private fun newRepo(cipher: TokenCipher = FakeCipher(), onLogout: suspend () -> Unit = { logoutCalls++ }): SessionRepository = SessionRepository(
+        SessionStore(dataStore, cipher),
         { url -> OmniApi(url, OkHttpClient(), { repo.token() }, Dispatchers.IO) },
-        { logoutCalls++ },
+        onLogout,
         CoroutineScope(UnconfinedTestDispatcher()),
         allowInsecureLocal = true,
     )
@@ -179,5 +179,80 @@ class SessionRepositoryTest {
             CoroutineScope(UnconfinedTestDispatcher()), allowInsecureLocal = false,
         )
         assertTrue(prod.login("http://127.0.0.1:8080", "a@x.org", "p").isFailure)
+    }
+
+    private fun sessionFor(id: String, email: String) =
+        """{"token":"tok-$id","user":{"id":"$id","email":"$email","name":"N$id","role":"user"}}"""
+
+    private suspend fun waitTokenGone() = withContext(Dispatchers.IO) {
+        withTimeout(5000) { while (dataStore.data.first().asMap().keys.any { it.name == "token" }) delay(10) }
+    }
+
+    @Test fun cambiarDeCuentaTrasExpirarBorraLoDeLaAnterior() = runTest {
+        enqueue(sessionFor("a", "a@x.org"))
+        repo.login(serverUrl, "a@x.org", "p")
+        repo.onUnauthorized()
+        waitTokenGone()
+        enqueue(sessionFor("b", "b@x.org"))
+        assertTrue(repo.login(serverUrl, "b@x.org", "p").isSuccess)
+        assertEquals(1, logoutCalls)
+        assertEquals("b", (repo.state.value as SessionState.LoggedIn).user.id)
+    }
+
+    @Test fun volverAEntrarComoLaMismaCuentaNoBorraNada() = runTest {
+        enqueue(sessionFor("a", "a@x.org"))
+        repo.login(serverUrl, "a@x.org", "p")
+        repo.onUnauthorized()
+        waitTokenGone()
+        enqueue(sessionFor("a", "a@x.org"))
+        assertTrue(repo.login(serverUrl, "a@x.org", "p").isSuccess)
+        assertEquals(0, logoutCalls)
+    }
+
+    @Test fun logoutDondeOnLogoutFallaDejaLaSesionCerradaYElAlmacenLimpio() = runTest {
+        val r = newRepo(onLogout = { throw IllegalStateException("boom") })
+        enqueue(sessionJson)
+        r.login(serverUrl, "ana@x.org", "p")
+        enqueue("{}")
+        r.logout() // no propaga la excepción: se anota en el log
+        assertEquals(SessionState.LoggedOut, r.state.value)
+        assertNull(r.token())
+        val prefs = dataStore.data.first().asMap().keys.map { it.name }
+        assertFalse("token" in prefs)
+        assertFalse("userId" in prefs)
+    }
+
+    @Test fun elFalloDeDescifradoAlRestaurarDaExpired() = runTest {
+        enqueue(sessionJson)
+        repo.login(serverUrl, "ana@x.org", "p")
+        val broken = object : TokenCipher {
+            override fun encrypt(plain: String) = ByteArray(0)
+            override fun decrypt(data: ByteArray): String = throw java.security.GeneralSecurityException("clave perdida")
+        }
+        val again = newRepo(cipher = broken)
+        again.restore()
+        assertEquals(SessionState.Expired("ana@x.org"), again.state.value)
+        assertNull(again.token())
+    }
+
+    @Test fun unFalloAlGuardarDaMensajeDeAlmacenamiento() = runTest {
+        val failing = object : TokenCipher {
+            override fun encrypt(plain: String): ByteArray = throw java.security.GeneralSecurityException("keystore")
+            override fun decrypt(data: ByteArray) = ""
+        }
+        val r = newRepo(cipher = failing)
+        enqueue(sessionJson)
+        assertEquals("No se ha podido guardar la sesión en el móvil.", r.login(serverUrl, "ana@x.org", "p").exceptionOrNull()?.message)
+        assertEquals(SessionState.LoggedOut, r.state.value)
+        assertNull(r.token())
+    }
+
+    @Test fun un401ConUnTokenViejoNoCaducaLaSesionNueva() = runTest {
+        enqueue(sessionJson)
+        repo.login(serverUrl, "ana@x.org", "p")
+        repo.onUnauthorized("token-viejo")
+        assertTrue(repo.state.value is SessionState.LoggedIn)
+        repo.onUnauthorized("tok-123")
+        assertTrue(repo.state.value is SessionState.Expired)
     }
 }

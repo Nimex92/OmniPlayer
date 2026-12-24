@@ -9,7 +9,7 @@ import dev.nimex.omniplayer.api.User
 import kotlinx.coroutines.flow.first
 
 /** Lo que queda guardado de una sesión iniciada. Nunca incluye la contraseña. */
-data class StoredSession(val serverUrl: String, val token: String?, val user: User?, val email: String?)
+data class StoredSession(val serverUrl: String, val token: String?, val user: User?, val email: String?, val userId: String? = null)
 
 class SessionStore(private val dataStore: DataStore<Preferences>, private val cipher: TokenCipher) {
     private companion object {
@@ -34,7 +34,7 @@ class SessionStore(private val dataStore: DataStore<Preferences>, private val ci
         val user = if (token != null && p[EMAIL] != null && p[ID] != null) {
             User(p[ID]!!, p[EMAIL]!!, p[NAME] ?: "", p[ROLE] ?: "user")
         } else null
-        return StoredSession(server, token, user, p[EMAIL])
+        return StoredSession(server, token, user, p[EMAIL], p[ID])
     }
 
     suspend fun save(serverUrl: String, token: String, user: User) {

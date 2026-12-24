@@ -48,6 +48,7 @@ class MainActivity : ComponentActivity() {
                         initialServer = session.lastServer,
                         initialEmail = (s as? SessionState.Expired)?.email ?: session.lastEmail,
                         sessionExpired = s is SessionState.Expired,
+                        onSwitchAccount = { scope.launch { session.logout() } },
                         onLogin = { server, email, pw -> session.login(server, email, pw) },
                     )
                 }

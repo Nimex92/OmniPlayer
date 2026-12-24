@@ -36,7 +36,10 @@ class AppGraph(context: Context) {
             .readTimeout(30, TimeUnit.SECONDS)
             .addInterceptor { chain ->
                 val response = chain.proceed(chain.request())
-                if (response.code == 401) session.onUnauthorized()
+                if (response.code == 401) {
+                    val sent = chain.request().header("Authorization")?.removePrefix("Bearer ")
+                    session.onUnauthorized(sent)
+                }
                 response
             }
             .build()

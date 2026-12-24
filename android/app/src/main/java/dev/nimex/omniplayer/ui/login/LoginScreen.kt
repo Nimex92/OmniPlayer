@@ -15,6 +15,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -36,6 +37,7 @@ fun LoginScreen(
     initialServer: String?,
     initialEmail: String?,
     sessionExpired: Boolean,
+    onSwitchAccount: () -> Unit,
     onLogin: suspend (server: String, email: String, password: String) -> Result<User>,
 ) {
     var server by rememberSaveable { mutableStateOf(initialServer ?: DEFAULT_SERVER) }
@@ -94,5 +96,10 @@ fun LoginScreen(
             enabled = !busy && email.isNotBlank() && password.isNotEmpty(),
             modifier = Modifier.fillMaxWidth(),
         ) { Text(if (busy) "Entrando…" else "Entrar") }
+        if (sessionExpired) {
+            TextButton(onClick = onSwitchAccount, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
+                Text("Usar otra cuenta")
+            }
+        }
     }
 }

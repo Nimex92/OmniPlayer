@@ -6,6 +6,7 @@ import dev.nimex.omniplayer.api.OmniApi
 import dev.nimex.omniplayer.api.User
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import android.util.Log
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -15,6 +16,8 @@ import kotlinx.coroutines.launch
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import java.io.IOException
+import java.security.GeneralSecurityException
+import java.security.ProviderException
 
 sealed interface SessionState {
     data object LoggedOut : SessionState
@@ -51,6 +54,7 @@ class SessionRepository(
 
     /** Carga la sesión guardada al arrancar la app. */
     suspend fun restore() {
+        if (_ready.value) return
         val s = store.load()
         if (s != null) {
             serverUrl = s.serverUrl
@@ -70,20 +74,12 @@ class SessionRepository(
         val base = parseServer(server)
             ?: return Result.failure(LoginException("El servidor tiene que empezar por https://."))
         val cleanEmail = email.trim()
-        return try {
-            val session = apiFactory(base).login(cleanEmail, password)
-            val url = base.toString()
-            store.save(url, session.token, session.user)
-            token = session.token
-            serverUrl = url
-            lastServer = url
-            lastEmail = session.user.email
-            _state.value = SessionState.LoggedIn(session.user)
-            Result.success(session.user)
+        val session = try {
+            apiFactory(base).login(cleanEmail, password)
         } catch (e: CancellationException) {
             throw e
         } catch (e: ApiException) {
-            Result.failure(
+            return Result.failure(
                 LoginException(
                     when (e.status) {
                         401 -> "Correo o contraseña incorrectos."
@@ -93,7 +89,47 @@ class SessionRepository(
                 ),
             )
         } catch (e: IOException) {
-            Result.failure(LoginException("No se puede conectar con el servidor."))
+            return Result.failure(LoginException("No se puede conectar con el servidor."))
+        }
+        val url = base.toString()
+        return try {
+            // Otra cuenta (o servidor) distinta de la que dejó datos locales: se borra lo de la anterior.
+            val previous = store.load()
+            if (previous?.userId != null && (previous.userId != session.user.id || previous.serverUrl != url)) {
+                wipeLocal()
+            }
+            store.save(url, session.token, session.user)
+            token = session.token
+            serverUrl = url
+            lastServer = url
+            lastEmail = session.user.email
+            _state.value = SessionState.LoggedIn(session.user)
+            Result.success(session.user)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: GeneralSecurityException) {
+            Result.failure(LoginException(STORAGE_ERROR))
+        } catch (e: ProviderException) {
+            Result.failure(LoginException(STORAGE_ERROR))
+        } catch (e: IOException) {
+            Result.failure(LoginException(STORAGE_ERROR))
+        }
+    }
+
+    /**
+     * Borra los datos locales de la cuenta anterior: primero la limpieza (`onLogout`) y después el
+     * registro de quién era, para que un fallo a medias se reintente. Si `onLogout` falla se anota en
+     * el log y se sigue: la sesión debe quedar cerrada pase lo que pase.
+     */
+    private suspend fun wipeLocal() {
+        try {
+            onLogout()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.e("SessionRepository", "Falló la limpieza al cerrar sesión", e)
+        } finally {
+            store.clear()
         }
     }
 
@@ -109,9 +145,12 @@ class SessionRepository(
             }
         }
         token = null
-        store.clear()
-        onLogout()
-        _state.value = SessionState.LoggedOut
+        try {
+            wipeLocal()
+        } finally {
+            lastEmail = null
+            _state.value = SessionState.LoggedOut
+        }
     }
 
     /** El servidor ha dicho 401 con una sesión iniciada: pasa a Expired sin borrar datos locales. */
@@ -120,6 +159,12 @@ class SessionRepository(
         token = null
         _state.value = SessionState.Expired(current.user.email)
         scope.launch { store.clearToken() }
+    }
+
+    /** 401 de una petición hecha con [sentToken]: solo caduca la sesión si ese token sigue siendo el actual. */
+    fun onUnauthorized(sentToken: String?) {
+        if (sentToken != token) return
+        onUnauthorized()
     }
 
     private fun parseServer(raw: String): HttpUrl? {
@@ -132,6 +177,7 @@ class SessionRepository(
     }
 
     private companion object {
+        const val STORAGE_ERROR = "No se ha podido guardar la sesión en el móvil."
         val LOCAL_HOSTS = setOf("127.0.0.1", "localhost", "10.0.2.2")
     }
 }
