@@ -1,0 +1,183 @@
+package dev.nimex.omniplayer.session
+
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.PreferenceDataStoreFactory
+import androidx.test.core.app.ApplicationProvider
+import android.content.Context
+import dev.nimex.omniplayer.api.OmniApi
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.runTest
+import okhttp3.OkHttpClient
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import java.io.File
+import java.util.UUID
+
+/** Cifrado de pega: invierte los bytes (Robolectric no tiene AndroidKeyStore). */
+class FakeCipher : TokenCipher {
+    override fun encrypt(plain: String) = plain.toByteArray().reversedArray()
+    override fun decrypt(data: ByteArray) = String(data.reversedArray())
+}
+
+@OptIn(ExperimentalCoroutinesApi::class)
+@RunWith(RobolectricTestRunner::class)
+class SessionRepositoryTest {
+    private lateinit var server: MockWebServer
+    private lateinit var dataStore: DataStore<Preferences>
+    private lateinit var file: File
+    private val job = Job()
+    private var logoutCalls = 0
+    private lateinit var repo: SessionRepository
+
+    private val sessionJson =
+        """{"token":"tok-123","user":{"id":"u1","email":"ana@x.org","name":"Ana","role":"user"}}"""
+
+    @Before fun setUp() {
+        server = MockWebServer().also { it.start() }
+        val ctx = ApplicationProvider.getApplicationContext<Context>()
+        file = File(ctx.cacheDir, "s-${UUID.randomUUID()}.preferences_pb")
+        dataStore = PreferenceDataStoreFactory.create(scope = CoroutineScope(Dispatchers.IO + job)) { file }
+        repo = newRepo()
+    }
+
+    @After fun tearDown() {
+        server.shutdown()
+        job.cancel()
+    }
+
+    private fun newRepo(): SessionRepository = SessionRepository(
+        SessionStore(dataStore, FakeCipher()),
+        { url -> OmniApi(url, OkHttpClient(), { repo.token() }, Dispatchers.IO) },
+        { logoutCalls++ },
+        CoroutineScope(UnconfinedTestDispatcher()),
+        allowInsecureLocal = true,
+    )
+
+    private fun enqueue(body: String, code: Int = 200) {
+        server.enqueue(MockResponse().setResponseCode(code).setHeader("Content-Type", "application/json").setBody(body))
+    }
+
+    private val serverUrl get() = server.url("/").toString().trimEnd('/')
+
+    @Test fun loginCorrectoGuardaTokenYUsuario() = runTest {
+        enqueue(sessionJson)
+        val r = repo.login(serverUrl, "ana@x.org", "secreta-9")
+        assertTrue(r.isSuccess)
+        assertEquals("tok-123", repo.token())
+        assertEquals(SessionState.LoggedIn(r.getOrThrow()), repo.state.value)
+        // una app nueva recupera la sesión del disco
+        val again = newRepo()
+        again.restore()
+        assertEquals("tok-123", again.token())
+        assertEquals("Ana", (again.state.value as SessionState.LoggedIn).user.name)
+    }
+
+    @Test fun loLoGuardadoNoContieneLaContrasena() = runTest {
+        enqueue(sessionJson)
+        repo.login(serverUrl, "ana@x.org", "secreta-9")
+        val prefs = dataStore.data.first().asMap()
+        assertTrue(prefs.isNotEmpty())
+        prefs.forEach { (k, v) ->
+            assertFalse("${k.name} contiene la contraseña", v.toString().contains("secreta-9"))
+        }
+        // y el token no está en claro
+        assertFalse(prefs.values.any { it.toString().contains("tok-123") })
+        assertFalse(String(file.readBytes(), Charsets.ISO_8859_1).contains("secreta-9"))
+    }
+
+    @Test fun credencialesIncorrectasDanMensajeEnEspanol() = runTest {
+        enqueue("""{"error":"Credenciales no válidas"}""", 401)
+        val r = repo.login(serverUrl, "ana@x.org", "mala")
+        assertEquals("Correo o contraseña incorrectos.", r.exceptionOrNull()?.message)
+        assertEquals(SessionState.LoggedOut, repo.state.value)
+        assertNull(repo.token())
+    }
+
+    @Test fun demasiadosIntentos() = runTest {
+        enqueue("""{"error":"x"}""", 429)
+        assertEquals("Demasiados intentos. Espera un poco.", repo.login(serverUrl, "a@x.org", "p").exceptionOrNull()?.message)
+    }
+
+    @Test fun sinConexion() = runTest {
+        val url = serverUrl
+        server.shutdown()
+        assertEquals("No se puede conectar con el servidor.", repo.login(url, "a@x.org", "p").exceptionOrNull()?.message)
+    }
+
+    @Test fun unauthorizedPasaAExpiredSinBorrarNada() = runTest {
+        enqueue(sessionJson)
+        repo.login(serverUrl, "ana@x.org", "p")
+        repo.onUnauthorized()
+        assertEquals(SessionState.Expired("ana@x.org"), repo.state.value)
+        assertEquals(0, logoutCalls)
+        assertNull(repo.token())
+        // la limpieza del token es asíncrona: se espera a que llegue al disco
+        withContext(Dispatchers.IO) { withTimeout(5000) { while (dataStore.data.first().asMap().keys.any { it.name == "token" }) delay(10) } }
+        // el correo sigue guardado para prellenar
+        val again = newRepo()
+        again.restore()
+        assertEquals(SessionState.Expired("ana@x.org"), again.state.value)
+    }
+
+    @Test fun unauthorizedDuranteLoginFallidoNoCambiaElEstado() = runTest {
+        repo.onUnauthorized()
+        assertEquals(SessionState.LoggedOut, repo.state.value)
+    }
+
+    @Test fun logoutLlamaAlServidorYALimpieza() = runTest {
+        enqueue(sessionJson)
+        repo.login(serverUrl, "ana@x.org", "p")
+        enqueue("{}")
+        repo.logout()
+        assertEquals(SessionState.LoggedOut, repo.state.value)
+        assertEquals(1, logoutCalls)
+        assertNull(repo.token())
+        val last = generateSequence { server.takeRequest(1, java.util.concurrent.TimeUnit.SECONDS) }.toList().last()
+        assertEquals("/api/v1/auth/logout", last.path)
+        assertEquals("Bearer tok-123", last.getHeader("Authorization"))
+        val again = newRepo()
+        again.restore()
+        assertEquals(SessionState.LoggedOut, again.state.value)
+    }
+
+    @Test fun logoutSinRedIgualmenteCierraEnLocal() = runTest {
+        enqueue(sessionJson)
+        repo.login(serverUrl, "ana@x.org", "p")
+        server.shutdown()
+        repo.logout()
+        assertEquals(SessionState.LoggedOut, repo.state.value)
+        assertEquals(1, logoutCalls)
+    }
+
+    @Test fun servidorHttpSeRechazaSinLlamarALaRed() = runTest {
+        val r = repo.login("http://musica.example.com", "a@x.org", "p")
+        assertEquals("El servidor tiene que empezar por https://.", r.exceptionOrNull()?.message)
+        assertEquals(0, server.requestCount)
+    }
+
+    @Test fun enProduccionHttpLocalTambienSeRechaza() = runTest {
+        val prod = SessionRepository(
+            SessionStore(dataStore, FakeCipher()), { error("no debe llamarse") }, {},
+            CoroutineScope(UnconfinedTestDispatcher()), allowInsecureLocal = false,
+        )
+        assertTrue(prod.login("http://127.0.0.1:8080", "a@x.org", "p").isFailure)
+    }
+}
