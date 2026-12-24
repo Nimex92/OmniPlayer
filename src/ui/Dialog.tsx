@@ -22,7 +22,7 @@ function Modal({ onClose, children }: { onClose: () => void; children: (titleId:
   );
 }
 
-export function PromptDialog({ title, label, initial = '', confirm, onSubmit, onClose, maxLength = 100, hint }: { title: string; label: string; initial?: string; confirm: string; onSubmit: (value: string) => Promise<void>; onClose: () => void; maxLength?: number; hint?: ReactNode }) {
+export function PromptDialog({ title, label, initial = '', confirm, onSubmit, onClose, maxLength = 100, hint, extra }: { title: string; label: string; initial?: string; confirm: string; onSubmit: (value: string) => Promise<void>; onClose: () => void; maxLength?: number; hint?: ReactNode; extra?: { label: string; onClick: () => Promise<void> } }) {
   const [value, setValue] = useState(initial);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -61,7 +61,26 @@ export function PromptDialog({ title, label, initial = '', confirm, onSubmit, on
               maxLength={maxLength} autoFocus onFocus={(e) => e.target.select()} className={inputClass} />
           </div>
           <ErrorText>{error}</ErrorText>
-          <div className="flex justify-end gap-2">
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            {extra && (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={async () => {
+                  setBusy(true);
+                  try {
+                    await extra.onClick();
+                    onClose();
+                  } catch (err) {
+                    setError((err as Error).message);
+                    setBusy(false);
+                  }
+                }}
+                className="mr-auto rounded-full px-1 text-sm font-semibold text-haze underline-offset-4 hover:text-fog hover:underline disabled:opacity-50"
+              >
+                {extra.label}
+              </button>
+            )}
             <button type="button" onClick={onClose} className={`${secondaryButton} ${btnMd}`}>
               Cancelar
             </button>

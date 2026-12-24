@@ -143,6 +143,19 @@ export async function replaceDownload(job: DownloadJob, link: string, qc: QueryC
   await qc.invalidateQueries({ queryKey: ['admin', 'downloads'] });
 }
 
+/** Pone como videoclip el de otro vídeo de YouTube (el servidor comprueba que suena como la canción). */
+export async function setDownloadClip(job: DownloadJob, link: string, qc: QueryClient) {
+  await api(`/admin/downloads/${job.id}/video`, { method: 'POST', json: { youtube: link } });
+  toast(`Poniendo el videoclip de «${job.title}»…`);
+  await qc.invalidateQueries({ queryKey: ['admin', 'downloads'] });
+}
+
+export async function removeDownloadClip(job: DownloadJob, qc: QueryClient) {
+  await api(`/admin/downloads/${job.id}/video`, { method: 'DELETE' });
+  toast(`Videoclip de «${job.title}» quitado`);
+  await qc.invalidateQueries();
+}
+
 export async function removeDownload(job: DownloadJob, qc: QueryClient) {
   try {
     await api(`/admin/downloads/${job.id}`, { method: 'DELETE' });

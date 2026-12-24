@@ -42,6 +42,17 @@ export function downloadRoutes(db: DatabaseSync, config: Config, auth: Auth, dow
     if (!videoId) throw new HttpError(400, 'Pega un enlace de YouTube.');
     return c.json(downloader.replace(c.req.param('id'), videoId), 202);
   });
+  /** Poner como videoclip un vídeo concreto (se comprueba por el sonido) o quitarlo. */
+  r.post('/admin/downloads/:id/video', async (c) => {
+    const body = (await c.req.json().catch(() => null)) as { youtube?: unknown } | null;
+    const videoId = typeof body?.youtube === 'string' ? youtubeIdFrom(body.youtube) : null;
+    if (!videoId) throw new HttpError(400, 'Pega un enlace de YouTube.');
+    return c.json(downloader.setClip(c.req.param('id'), videoId), 202);
+  });
+  r.delete('/admin/downloads/:id/video', async (c) => {
+    await downloader.removeClip(c.req.param('id'));
+    return c.body(null, 204);
+  });
 
   r.delete('/admin/downloads/:id', async (c) => {
     await downloader.remove(c.req.param('id'));

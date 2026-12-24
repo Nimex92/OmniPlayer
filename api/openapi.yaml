@@ -724,3 +724,23 @@ paths:
         '400': { description: No es un enlace de YouTube, o ya suena ese vídeo. }
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { description: Está a medias o no la descargó OmniPlayer. }
+  /admin/downloads/{id}/video:
+    parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+    post:
+      summary: Poner como videoclip un vídeo concreto de YouTube (solo si suena como la canción; si no, se queda el de antes y se dice en error)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [youtube], properties: { youtube: { type: string, description: 'Enlace de YouTube o id del vídeo' } } }
+      responses:
+        '202': { description: En marcha, content: { application/json: { schema: { $ref: '#/components/schemas/DownloadJob' } } } }
+        '400': { description: No es un enlace de YouTube. }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: Ya se está buscando su videoclip, o no la descargó OmniPlayer. }
+    delete:
+      summary: Quitar el videoclip (vuelve la portada)
+      responses:
+        '204': { description: Hecho }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: Se está buscando su videoclip. }

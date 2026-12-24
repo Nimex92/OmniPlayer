@@ -119,3 +119,44 @@ describe('cambiar una descarga por otro vídeo de YouTube', () => {
     t.db.prepare('UPDATE downloads SET path = ? WHERE id = ?').run(job.path, job.id);
   });
 });
+
+describe('cambiar o quitar solo el videoclip', () => {
+  const setClip = (youtube: string, status = 202, token = admin.token) =>
+    call<DownloadJob>(token, `/admin/downloads/${job.id}/video`, { method: 'POST', json: { youtube } }, status);
+  const clipRow = () => t.db.prepare('SELECT youtube_id, offset_ms, path FROM videos WHERE track_id = ?').get(job.trackId!) as { youtube_id: string; offset_ms: number; path: string } | undefined;
+
+  it('el clip que pegas se comprueba por el sonido y se sincroniza; el audio no se toca', { timeout: 30_000 }, async () => {
+    // La canción suena ahora con «yt-version-buena»; su clip con 1,5 s de intro es «clip-version-buena».
+    const hash = await audioHash(join(t.config.musicDir, job.path!));
+    expect(['pending', 'searching']).toContain((await setClip('https://www.youtube.com/watch?v=clip-version-buena&list=RDx')).videoStatus);
+    const after = await settled(job.id);
+    expect(after).toMatchObject({ videoStatus: 'done', error: null, youtubeId: 'yt-version-buena', trackId: job.trackId });
+    expect(clipRow()!.youtube_id).toBe('clip-version-buena');
+    expect(Math.abs(clipRow()!.offset_ms - 1500)).toBeLessThanOrEqual(40);
+    expect(await audioHash(join(t.config.musicDir, job.path!))).toBe(hash);
+  });
+
+  it('si no suena como la canción, no lo pone y se queda el de antes', { timeout: 30_000 }, async () => {
+    await setClip('https://youtu.be/clip-otra-version-buena');
+    const after = await settled(job.id);
+    expect(after.videoStatus).toBe('done');
+    expect(after.error).toMatch(/no suena como la canción/);
+    expect(clipRow()!.youtube_id).toBe('clip-version-buena');
+  });
+
+  it('se puede quitar (sin clip bueno, mejor la portada)', async () => {
+    const file = resolve(t.config.dataDir, clipRow()!.path);
+    await call(admin.token, `/admin/downloads/${job.id}/video`, { method: 'DELETE' }, 204);
+    expect(clipRow()).toBeUndefined();
+    expect(existsSync(file)).toBe(false);
+    expect((await call<DownloadJob>(admin.token, `/downloads/${job.id}`)).videoStatus).toBe('none');
+    expect((await call<Track>(user.token, `/tracks/${job.trackId}`)).hasVideo).toBe(false);
+  });
+
+  it('solo administradores y solo enlaces de YouTube', async () => {
+    await setClip('https://youtu.be/clip-version-buena', 403, user.token);
+    await call(user.token, `/admin/downloads/${job.id}/video`, { method: 'DELETE' }, 403);
+    await setClip('hola', 400);
+    await call(admin.token, '/admin/downloads/no-existe/video', { method: 'POST', json: { youtube: 'https://youtu.be/clip-x' } }, 404);
+  });
+});

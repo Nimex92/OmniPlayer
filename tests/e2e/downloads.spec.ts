@@ -83,9 +83,9 @@ test('admin: en el buscador, el play de una de fuera la descarga, suena y queda 
   const list = page.getByRole('list', { name: 'Descargas' });
   await expect(list).toContainText('Evanescence/Fallen/02 - Going Under.m4a');
 
-  // Si no era la buena, se cambia por otro vídeo pegando su enlace (el de la lista de reproducción también vale).
-  await list.getByRole('button', { name: 'Cambiar el vídeo de Going Under' }).click();
-  const change = page.getByRole('dialog', { name: 'Cambiar por otro vídeo de YouTube' });
+  // Si no era la buena, se cambia el audio pegando el enlace de otro vídeo (el de una lista también vale).
+  await list.getByRole('button', { name: 'Cambiar el audio de Going Under' }).click();
+  const change = page.getByRole('dialog', { name: 'Cambiar el audio' });
   await change.getByLabel('Enlace de YouTube').fill('https://vimeo.com/123');
   await change.getByRole('button', { name: 'Cambiar' }).click();
   await expect(change).toContainText('Pega un enlace de YouTube.');
@@ -97,6 +97,19 @@ test('admin: en el buscador, el play de una de fuera la descarga, suena y queda 
   await expect(list.getByRole('link', { name: 'Ver en YouTube el vídeo de Going Under' })).toHaveAttribute('href', /v=yt-version-buena$/);
   await expect(list.getByRole('button', { name: 'Borrar Going Under de la biblioteca' })).toBeVisible({ timeout: 15_000 });
   await expect(list).toContainText('Evanescence/Fallen/02 - Going Under.m4a');
+  await expect(list).toContainText('Con videoclip', { timeout: 15_000 });
+
+  // El videoclip va aparte: se cambia por otro (se comprueba que suena igual) o se quita.
+  await list.getByRole('button', { name: 'Cambiar el videoclip de Going Under' }).click();
+  const clip = page.getByRole('dialog', { name: 'Cambiar el videoclip' });
+  await clip.getByLabel('Enlace de YouTube').fill('https://youtu.be/clip-version-buena');
+  await clip.getByRole('button', { name: 'Cambiar' }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'Poniendo el videoclip de «Going Under»' })).toBeVisible();
+  await expect(list).toContainText('Con videoclip', { timeout: 15_000 });
+  expect(db().prepare("SELECT v.youtube_id FROM videos v JOIN downloads d ON d.track_id = v.track_id WHERE d.title = 'Going Under'").get()).toEqual({ youtube_id: 'clip-version-buena' });
+  await list.getByRole('button', { name: 'Cambiar el videoclip de Going Under' }).click();
+  await clip.getByRole('button', { name: 'Quitar el videoclip' }).click();
+  await expect(list).toContainText('Sin videoclip');
 
   await list.getByRole('button', { name: 'Borrar Going Under de la biblioteca' }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Borrar' }).click();

@@ -27,6 +27,10 @@ export interface Downloader {
    * archivo y etiquetas; escuchas, me gusta, listas y colas pasan a la canción nueva; el videoclip se busca de nuevo.
    */
   replace(id: string, youtubeId: string): DownloadJob;
+  /** Pone como videoclip un vídeo concreto (si suena como la canción; si no, se queda el de antes). */
+  setClip(id: string, youtubeId: string): DownloadJob;
+  /** Quita el videoclip: la canción vuelve a enseñar su portada. */
+  removeClip(id: string): Promise<void>;
 }
 
 interface Row {
@@ -187,19 +191,24 @@ export function makeDownloader(o: { db: DatabaseSync; config: Config; deezer: De
    * El videoclip de una canción descargada: búsqueda aparte, se comprueba por el sonido que es la misma grabación (y se
    * calcula el desfase) y se baja el vídeo sin sonido a DATA_DIR/videos. Si nada encaja, la canción se queda sin clip.
    */
-  async function clipWork(id: string, first?: string): Promise<void> {
+  async function clipWork(id: string, first?: string, only = false): Promise<void> {
     const r = row(id);
     // Borrada mientras esperaba, o ya hecho por otro trabajo (p. ej. tras cambiarla por otro vídeo).
     if (!r || r.status !== 'done' || r.video_status !== 'pending' || !r.track_id || !r.path || !deezer || !ytdlp) return;
     const trackId = r.track_id;
     const dir = join(config.downloadsDir, `clip-${id}`);
+    // Elegido a mano y no vale: se queda como estaba (con su clip de antes, si tenía) y se dice por qué.
+    const keep = (error: string) => set(id, { video_status: db.prepare('SELECT 1 FROM videos WHERE track_id = ?').get(trackId) ? 'done' : 'none', error });
     set(id, { video_status: 'searching' });
     try {
       await mkdir(dir, { recursive: true });
-      const t = await deezer.track(r.deezer_track_id);
-      const want = { title: t.title, artist: t.artist.name, durationSec: t.duration };
+      const t = only ? { title: r.title } : await deezer.track(r.deezer_track_id);
       // Si se eligió el vídeo a mano, se prueba antes que nada: suele ser el que tiene la imagen buena.
-      const found = pickClips(want, await ytdlp.search(`${t.artist.name} - ${t.title} official video`));
+      let found: { id: string }[] = [];
+      if (!only) {
+        const dz = t as DzTrack;
+        found = pickClips({ title: dz.title, artist: dz.artist.name, durationSec: dz.duration }, await ytdlp.search(`${dz.artist.name} - ${dz.title} official video`));
+      }
       const candidates = [...(first ? [{ id: first }] : []), ...found.filter((c) => c.id !== first)];
       const songEnv = candidates.length ? await envelope(resolve(config.musicDir, r.path)) : null;
       for (const c of candidates) {
@@ -230,13 +239,18 @@ export function makeDownloader(o: { db: DatabaseSync; config: Config; deezer: De
            ON CONFLICT(track_id) DO UPDATE SET youtube_id = excluded.youtube_id, path = excluded.path, offset_ms = excluded.offset_ms, sync = excluded.sync,
              width = excluded.width, height = excluded.height, bytes = excluded.bytes, created_at = excluded.created_at`,
         ).run(trackId, c.id, rel, match.sync[0]!.offsetMs, JSON.stringify(match.sync), width || null, height || null, (await stat(dest)).size, now());
-        set(id, { video_status: 'done' });
+        set(id, only ? { video_status: 'done', error: null } : { video_status: 'done' });
         return;
       }
-      set(id, { video_status: 'none' });
+      if (only) keep('El videoclip que pegaste no suena como la canción: no se ha puesto.');
+      else set(id, { video_status: 'none' });
     } catch (e) {
-      console.error(`Videoclip de la descarga ${id}:`, e instanceof Error ? e.message : e);
-      if (row(id)) set(id, { video_status: 'failed' });
+      const msg = e instanceof Error ? e.message : String(e);
+      console.error(`Videoclip de la descarga ${id}:`, msg);
+      if (row(id)) {
+        if (only) keep(`No se ha podido poner el videoclip: ${msg}`);
+        else set(id, { video_status: 'failed' });
+      }
     } finally {
       await rm(dir, { recursive: true, force: true });
     }
@@ -254,6 +268,15 @@ export function makeDownloader(o: { db: DatabaseSync; config: Config; deezer: De
       db.prepare("UPDATE downloads SET video_status = 'pending' WHERE id = ?").run(m.id);
       enqueue(clips, () => clipWork(m.id));
     }
+  }
+
+  /** Borra el videoclip de una canción (archivo, siempre dentro de DATA_DIR/videos, y fila). */
+  async function dropClip(trackId: string) {
+    const video = db.prepare('SELECT path FROM videos WHERE track_id = ?').get(trackId) as { path: string } | undefined;
+    if (!video) return;
+    const vabs = resolve(config.dataDir, video.path);
+    if (vabs.startsWith(resolve(config.videosDir) + sep)) await unlink(vabs).catch(() => {});
+    db.prepare('DELETE FROM videos WHERE track_id = ?').run(trackId);
   }
 
   /** Lleva todo lo que apuntaba a una canción (escuchas, me gusta, listas, colas, correcciones) a otra. */
@@ -299,12 +322,7 @@ export function makeDownloader(o: { db: DatabaseSync; config: Config; deezer: De
       await indexFile(db, config, abs, now(), fresh);
       const old = r.track_id;
       moveTrack(old, fresh);
-      const video = db.prepare('SELECT path FROM videos WHERE track_id = ?').get(old) as { path: string } | undefined;
-      if (video) {
-        const vabs = resolve(config.dataDir, video.path);
-        if (vabs.startsWith(resolve(config.videosDir) + sep)) await unlink(vabs).catch(() => {});
-        db.prepare('DELETE FROM videos WHERE track_id = ?').run(old);
-      }
+      await dropClip(old);
       refreshAvailability(db);
       set(id, { status: 'done', error: null, youtube_id: videoId, finished_at: now(), video_status: 'pending' });
       console.log(`Descarga ${id}: cambiada por ${videoId}`);
@@ -370,6 +388,23 @@ export function makeDownloader(o: { db: DatabaseSync; config: Config; deezer: De
       enqueue(songs, () => replaceWork(id, youtubeId, r.youtube_id));
       return toJob(row(id)!);
     },
+    setClip(id, youtubeId) {
+      if (!deezer || !ytdlp) throw new HttpError(503, 'Las descargas están desactivadas.');
+      const r = row(id);
+      if (!r) throw new HttpError(404, 'No existe esa descarga.');
+      if (r.status !== 'done' || !r.path || !r.track_id) throw new HttpError(409, 'Solo se puede poner videoclip a las canciones que descargó OmniPlayer.');
+      if (r.video_status === 'pending' || r.video_status === 'searching') throw new HttpError(409, 'Espera a que termine de buscar el videoclip.');
+      set(id, { video_status: 'pending', error: null });
+      enqueue(songs, () => clipWork(id, youtubeId, true)); // lo pidió alguien: no espera a los clips automáticos
+      return toJob(row(id)!);
+    },
+    async removeClip(id) {
+      const r = row(id);
+      if (!r) throw new HttpError(404, 'No existe esa descarga.');
+      if (r.video_status === 'pending' || r.video_status === 'searching') throw new HttpError(409, 'Espera a que termine de buscar el videoclip.');
+      if (r.track_id) await dropClip(r.track_id);
+      set(id, { video_status: 'none' });
+    },
     list: () => (db.prepare(`${SELECT} ORDER BY d.created_at DESC, d.rowid DESC LIMIT 500`).all() as unknown as Row[]).map(toJob),
     async remove(id) {
       const r = row(id);
@@ -392,12 +427,7 @@ export function makeDownloader(o: { db: DatabaseSync; config: Config; deezer: De
         if (!(await rmdir(d).then(() => true, () => false))) break;
       }
       // Su videoclip, si tiene (siempre dentro de DATA_DIR/videos).
-      const video = r.track_id ? (db.prepare('SELECT path FROM videos WHERE track_id = ?').get(r.track_id) as { path: string } | undefined) : undefined;
-      if (video) {
-        const vabs = resolve(config.dataDir, video.path);
-        if (vabs.startsWith(resolve(config.videosDir) + sep)) await unlink(vabs).catch(() => {});
-        db.prepare('DELETE FROM videos WHERE track_id = ?').run(r.track_id);
-      }
+      if (r.track_id) await dropClip(r.track_id);
       db.prepare('DELETE FROM files WHERE path = ?').run(r.path);
       refreshAvailability(db);
       db.prepare('DELETE FROM downloads WHERE id = ?').run(id);
