@@ -209,8 +209,10 @@ class SessionRepositoryTest {
         assertEquals(0, logoutCalls)
     }
 
-    @Test fun logoutDondeOnLogoutFallaDejaLaSesionCerradaYElAlmacenLimpio() = runTest {
-        val r = newRepo(onLogout = { throw IllegalStateException("boom") })
+    @Test fun logoutDondeOnLogoutFallaDejaLaSesionCerradaYElBorradoPendiente() = runTest {
+        var fail = true
+        var calls = 0
+        val r = newRepo(onLogout = { calls++; if (fail) throw IllegalStateException("boom") })
         enqueue(sessionJson)
         r.login(serverUrl, "ana@x.org", "p")
         enqueue("{}")
@@ -219,7 +221,42 @@ class SessionRepositoryTest {
         assertNull(r.token())
         val prefs = dataStore.data.first().asMap().keys.map { it.name }
         assertFalse("token" in prefs)
-        assertFalse("userId" in prefs)
+        assertTrue("wipePending" in prefs)
+        // tras reiniciar, restore() reintenta el borrado y quita la marca
+        fail = false
+        val again = newRepo(onLogout = { calls++ })
+        again.restore()
+        assertEquals(2, calls)
+        assertEquals(SessionState.LoggedOut, again.state.value)
+        assertFalse("wipePending" in dataStore.data.first().asMap().keys.map { it.name })
+    }
+
+    @Test fun conElBorradoFallandoOtraCuentaNoPuedeEntrar() = runTest {
+        val r = newRepo(onLogout = { throw IllegalStateException("boom") })
+        enqueue(sessionFor("a", "a@x.org"))
+        r.login(serverUrl, "a@x.org", "p")
+        enqueue("{}")
+        r.logout()
+        enqueue(sessionFor("b", "b@x.org"))
+        val res = r.login(serverUrl, "b@x.org", "p")
+        assertEquals("No se ha podido guardar la sesión en el móvil.", res.exceptionOrNull()?.message)
+        assertEquals(SessionState.LoggedOut, r.state.value)
+        assertNull(r.token())
+        val prefs = dataStore.data.first().asMap().keys.map { it.name }
+        assertFalse("userEmail" in prefs)
+        assertTrue("wipePending" in prefs)
+    }
+
+    @Test fun cambioDeCuentaAbortaSiFallaElBorrado() = runTest {
+        val r = newRepo(onLogout = { throw IllegalStateException("boom") })
+        enqueue(sessionFor("a", "a@x.org"))
+        r.login(serverUrl, "a@x.org", "p")
+        r.onUnauthorized()
+        waitTokenGone()
+        enqueue(sessionFor("b", "b@x.org"))
+        assertTrue(r.login(serverUrl, "b@x.org", "p").isFailure)
+        assertNull(r.token())
+        assertTrue(r.state.value is SessionState.Expired)
     }
 
     @Test fun elFalloDeDescifradoAlRestaurarDaExpired() = runTest {

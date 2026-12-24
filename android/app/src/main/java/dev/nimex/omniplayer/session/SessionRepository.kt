@@ -56,7 +56,11 @@ class SessionRepository(
     suspend fun restore() {
         if (_ready.value) return
         val s = store.load()
-        if (s != null) {
+        if (s != null && s.wipePending) {
+            // Un cierre de sesión dejó el borrado a medias: se reintenta y la sesión no se restaura.
+            wipeLocal()
+            lastServer = s.serverUrl
+        } else if (s != null) {
             serverUrl = s.serverUrl
             lastServer = s.serverUrl
             lastEmail = s.email
@@ -95,8 +99,11 @@ class SessionRepository(
         return try {
             // Otra cuenta (o servidor) distinta de la que dejó datos locales: se borra lo de la anterior.
             val previous = store.load()
-            if (previous?.userId != null && (previous.userId != session.user.id || previous.serverUrl != url)) {
-                wipeLocal()
+            val switched = previous?.userId != null &&
+                (previous.userId != session.user.id || previous.serverUrl != url)
+            if ((previous?.wipePending == true || switched) && !wipeLocal()) {
+                // No se puede dejar limpio lo de la cuenta anterior: no se guarda la nueva encima.
+                return Result.failure(LoginException(STORAGE_ERROR))
             }
             store.save(url, session.token, session.user)
             token = session.token
@@ -117,19 +124,24 @@ class SessionRepository(
     }
 
     /**
-     * Borra los datos locales de la cuenta anterior: primero la limpieza (`onLogout`) y después el
-     * registro de quién era, para que un fallo a medias se reintente. Si `onLogout` falla se anota en
-     * el log y se sigue: la sesión debe quedar cerrada pase lo que pase.
+     * Borra los datos locales de la cuenta anterior y devuelve si lo consiguió. Se marca
+     * `wipePending` en disco antes de empezar y solo se quita cuando `onLogout` termina bien; si
+     * falla (o la app muere a medias) la marca y el id de la cuenta se conservan, y `restore()` y
+     * `login()` lo reintentan antes de dejar entrar a otra cuenta. La sesión queda cerrada en
+     * cualquier caso; el error se anota en el log y no se propaga a la interfaz.
      */
-    private suspend fun wipeLocal() {
-        try {
+    private suspend fun wipeLocal(): Boolean {
+        store.markWipePending()
+        return try {
             onLogout()
+            store.clear()
+            true
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             Log.e("SessionRepository", "Falló la limpieza al cerrar sesión", e)
-        } finally {
-            store.clear()
+            store.clear(keepWipePending = true)
+            false
         }
     }
 
