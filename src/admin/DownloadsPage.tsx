@@ -12,8 +12,23 @@ const when = new Intl.DateTimeFormat('es-ES', { day: 'numeric', month: 'short', 
 function Status({ job }: { job: DownloadJob }) {
   if (job.status === 'failed') return <span className="text-pink-200">{job.error ?? 'Ha fallado'}</span>;
   if (job.status !== 'done') return <span className="text-lilac">{describe(job)}</span>;
-  return <span>{job.path ? job.path : 'Ya la tenías: no se descargó nada'}</span>;
+  if (!job.path) return <span>Ya la tenías: no se descargó nada</span>;
+  const clip = job.videoStatus ? CLIP[job.videoStatus] : null;
+  return (
+    <span>
+      {job.path}
+      {clip && <span className={job.videoStatus === 'done' ? 'text-lilac' : ''}> · {clip}</span>}
+    </span>
+  );
 }
+
+const CLIP: Record<NonNullable<DownloadJob['videoStatus']>, string> = {
+  pending: 'Videoclip en cola',
+  searching: 'Buscando videoclip…',
+  done: 'Con videoclip',
+  none: 'Sin videoclip',
+  failed: 'No se pudo bajar el videoclip',
+};
 
 /** Lo que han descargado los administradores: qué, quién, cuándo y de qué vídeo. Se puede borrar. */
 export function DownloadsPage() {

@@ -1,3 +1,4 @@
+import type { VideoSyncPoint } from './videoSync.ts';
 /** Tipos de la API v1, compartidos por el servidor y la web (y espejo de api/openapi.yaml). */
 
 export interface User {
@@ -41,8 +42,8 @@ export interface Track {
   hasCover: boolean;
   /** Tiene videoclip (fase 4.5): `GET /tracks/{id}/video`, sin sonido. */
   hasVideo: boolean;
-  /** Momento del clip = momento de la canción + este desfase. */
-  videoOffsetMs: number | null;
+  /** Cómo va el clip respecto a la canción (desfases por tramos; ver videoSync.ts). */
+  videoSync: VideoSyncPoint[] | null;
 }
 
 export interface Page<T> {

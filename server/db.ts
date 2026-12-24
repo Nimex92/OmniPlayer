@@ -172,12 +172,14 @@ const MIGRATIONS = [
      finished_at INTEGER
    );
    CREATE INDEX downloads_deezer ON downloads (deezer_track_id);`,
-  // Fase 4.5: videoclips de lo descargado (sin sonido, fuera de la carpeta de música), con su desfase respecto al audio.
+  // Fase 4.5: videoclips de lo descargado (sin sonido, fuera de la carpeta de música). `sync`: desfases respecto al
+  // audio por tramos (JSON de src/api/videoSync.ts); `offset_ms`, el del principio.
   `CREATE TABLE videos (
      track_id TEXT PRIMARY KEY REFERENCES tracks(id) ON DELETE CASCADE,
      youtube_id TEXT NOT NULL,
      path TEXT NOT NULL,
      offset_ms INTEGER NOT NULL,
+     sync TEXT NOT NULL,
      width INTEGER,
      height INTEGER,
      bytes INTEGER NOT NULL,
@@ -196,7 +198,7 @@ const MIGRATIONS = [
        COALESCE(o.year, t.year) AS year,
        COALESCE(o.genre, t.genre) AS genre,
        t.duration_ms, t.codec, t.bitrate, t.sample_rate, t.has_cover, t.problem, t.added_at, t.updated_at,
-       (SELECT v.offset_ms FROM videos v WHERE v.track_id = t.id) AS video_offset_ms,
+       (SELECT v.sync FROM videos v WHERE v.track_id = t.id) AS video_sync,
        lower(COALESCE(o.album_artist, t.album_artist, o.artist, t.artist, '')) AS artist_key,
        lower(COALESCE(o.album_artist, t.album_artist, o.artist, t.artist, '')) || char(31) || lower(COALESCE(o.album, t.album, '')) AS album_key
      FROM tracks t LEFT JOIN track_overrides o ON o.track_id = t.id;`,

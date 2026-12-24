@@ -69,6 +69,19 @@ test('admin: en un artista de fuera, el play descarga; se borra desde el «⋯»
   await expect(player(page)).toContainText('Bring Me to Life', { timeout: 15_000 });
   await expect(tracks.getByRole('listitem').filter({ hasText: 'Bring Me to Life' })).toContainText('En tu biblioteca');
 
+  // Su videoclip llega después, ya sonando: en el reproductor en grande sustituye a la portada.
+  await player(page).getByRole('button', { name: 'Abrir reproductor' }).click();
+  const now = page.getByRole('dialog', { name: 'Reproduciendo' });
+  const clip = now.locator('video[aria-label="Videoclip de Bring Me to Life"]');
+  await expect(clip).toHaveCSS('opacity', '1', { timeout: 30_000 });
+  await expect.poll(() => clip.evaluate((v: HTMLVideoElement) => !v.paused && v.currentTime > 0)).toBe(true);
+  // Apagado el ajuste, vuelve la portada y no se pide el vídeo.
+  await now.getByRole('switch', { name: /Videoclips/ }).uncheck({ force: true });
+  await expect(clip).toHaveCount(0);
+  await expect(now.getByRole('img', { name: 'Carátula de Fallen' })).toBeVisible();
+  await now.getByRole('switch', { name: /Videoclips/ }).check({ force: true });
+  await now.getByRole('button', { name: 'Cerrar reproductor' }).click();
+
   await openAlbum(page, 'Fallen');
   await songs(page).getByRole('button', { name: 'Más opciones de Bring Me to Life' }).click();
   await page.getByRole('menuitem', { name: 'Borrar de la biblioteca' }).click();

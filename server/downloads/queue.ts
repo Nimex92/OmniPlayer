@@ -10,7 +10,7 @@ import { DeezerError, DeezerNotFound, type Deezer, type DzTrack } from '../recs/
 import type { DownloadJob, DownloadStatus, VideoStatus } from '../../src/api/types.ts';
 import { run } from '../ffmpeg.ts';
 import { pickClips, pickVideo } from './pick.ts';
-import { envelope, findOffset } from './sync.ts';
+import { envelope, matchClip } from './sync.ts';
 import { tagFile } from './tag.ts';
 import { YtdlpError, type Ytdlp } from './ytdlp.ts';
 import { ownedIndex } from './owned.ts';
@@ -43,7 +43,7 @@ interface Row {
 
 const SELECT = `SELECT d.*, u.name AS user_name FROM downloads d LEFT JOIN users u ON u.id = d.user_id`;
 const ACTIVE = ['queued', 'searching', 'downloading', 'tagging'];
-/** Lo que tiene que parecerse el sonido del clip al de la canción (correlación) para aceptarlo. */
+/** Parte de los tramos de 10 s que deben encajar para aceptar el clip (ver sync.ts). */
 export const CLIP_MIN_SCORE = 0.5;
 
 export function makeDownloader(o: { db: DatabaseSync; config: Config; deezer: Deezer | null; ytdlp: Ytdlp | null; now?: () => number }): Downloader {
@@ -176,10 +176,10 @@ export function makeDownloader(o: { db: DatabaseSync; config: Config; deezer: De
       const songEnv = candidates.length ? await envelope(resolve(config.musicDir, r.path)) : null;
       for (const c of candidates) {
         const audio = await ytdlp.download(c.id, dir, undefined, { format: 'clip-audio', name: 'clip' });
-        const match = findOffset(songEnv!, await envelope(audio));
+        const match = matchClip(songEnv!, await envelope(audio));
         await unlink(audio).catch(() => {});
-        console.log(`Videoclip de «${t.title}»: ${c.id} encaja ${match.score.toFixed(2)} (desfase ${match.offsetMs} ms)`);
-        if (match.score < CLIP_MIN_SCORE) continue;
+        console.log(`Videoclip de «${t.title}»: ${c.id} encaja ${match.score.toFixed(2)} (desfases ${match.sync.map((p) => `${p.atMs / 1000}s→${p.offsetMs}ms`).join(', ')})`);
+        if (match.score < CLIP_MIN_SCORE || !match.sync.length) continue;
         const video = await ytdlp.download(c.id, dir, undefined, { format: 'video', name: 'video' });
         const [width, height] = (await run('ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=width,height', '-of', 'csv=p=0', video]))
           .toString()
@@ -198,10 +198,10 @@ export function makeDownloader(o: { db: DatabaseSync; config: Config; deezer: De
           return;
         }
         db.prepare(
-          `INSERT INTO videos (track_id, youtube_id, path, offset_ms, width, height, bytes, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-           ON CONFLICT(track_id) DO UPDATE SET youtube_id = excluded.youtube_id, path = excluded.path, offset_ms = excluded.offset_ms,
+          `INSERT INTO videos (track_id, youtube_id, path, offset_ms, sync, width, height, bytes, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+           ON CONFLICT(track_id) DO UPDATE SET youtube_id = excluded.youtube_id, path = excluded.path, offset_ms = excluded.offset_ms, sync = excluded.sync,
              width = excluded.width, height = excluded.height, bytes = excluded.bytes, created_at = excluded.created_at`,
-        ).run(trackId, c.id, rel, match.offsetMs, width || null, height || null, (await stat(dest)).size, now());
+        ).run(trackId, c.id, rel, match.sync[0]!.offsetMs, JSON.stringify(match.sync), width || null, height || null, (await stat(dest)).size, now());
         set(id, { video_status: 'done' });
         return;
       }
@@ -273,7 +273,7 @@ export function makeDownloader(o: { db: DatabaseSync; config: Config; deezer: De
       const r = row(id);
       if (!r) throw new HttpError(404, 'No existe esa descarga.');
       if (ACTIVE.includes(r.status)) throw new HttpError(409, 'Espera a que termine la descarga.');
-      if (r.video_status === 'searching') throw new HttpError(409, 'Espera a que termine de buscar el videoclip.');
+      // Si se está buscando su videoclip, esa búsqueda ve que la descarga ya no está y no guarda nada.
       if (r.status === 'failed') {
         db.prepare('DELETE FROM downloads WHERE id = ?').run(id);
         return;

@@ -9,6 +9,8 @@ import { QualitySetting } from './QualitySetting.tsx';
 import { Waves } from './Waves.tsx';
 import { useCoverColor } from '../ui/coverColor.ts';
 import { LikeButton } from '../library/LikeButton.tsx';
+import { TrackVideo } from './TrackVideo.tsx';
+import { VideoSetting } from './VideoSetting.tsx';
 
 /**
  * Reproductor a pantalla completa, teñido con el color de la portada.
@@ -55,11 +57,16 @@ export function NowPlaying() {
 
         <div className="flex flex-1 flex-col md:grid md:grid-cols-[minmax(0,1fr)_minmax(0,24rem)] md:items-center md:gap-12">
           <div className="my-8 md:my-10">
-            <Cover
-              trackId={track.hasCover ? track.id : null}
-              alt={`Carátula de ${track.album}`}
-              size={600}
-              className="mx-auto w-full max-w-[min(100%,58vh)] rounded-lg shadow-[0_16px_56px_rgb(0_0_0/0.6)]"
+            <TrackVideo
+              track={track}
+              fallback={
+                <Cover
+                  trackId={track.hasCover ? track.id : null}
+                  alt={`Carátula de ${track.album}`}
+                  size={600}
+                  className="mx-auto w-full max-w-[min(100%,58vh)] rounded-lg shadow-[0_16px_56px_rgb(0_0_0/0.6)]"
+                />
+              }
             />
           </div>
 
@@ -88,8 +95,9 @@ export function NowPlaying() {
               <RepeatButton />
             </div>
 
-            <div className="mt-auto pt-10 md:mt-10 md:pt-0">
+            <div className="mt-auto flex flex-col gap-3 pt-10 md:mt-10 md:pt-0">
               <QualitySetting />
+              <VideoSetting />
             </div>
           </div>
         </div>

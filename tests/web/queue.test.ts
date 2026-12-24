@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { Track } from '../../src/api/types.ts';
 import { createQueue, currentTrack, cycleRepeat, next, prev, toggleShuffle } from '../../src/player/queue.ts';
 
-const tr = (id: string): Track => ({ id, title: id, artist: '', album: '', albumId: '', artistId: '', trackNo: null, discNo: null, durationMs: 1000, codec: null, bitrate: null, hasCover: false, hasVideo: false, videoOffsetMs: null });
+const tr = (id: string): Track => ({ id, title: id, artist: '', album: '', albumId: '', artistId: '', trackNo: null, discNo: null, durationMs: 1000, codec: null, bitrate: null, hasCover: false, hasVideo: false, videoSync: null });
 const tracks = ['a', 'b', 'c', 'd'].map(tr);
 /** Aleatorio determinista para los tests. */
 const seq = (...values: number[]) => {

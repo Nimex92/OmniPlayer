@@ -6,6 +6,7 @@ import { makeYtdlp } from '../../server/downloads/ytdlp.ts';
 import { makeDownloader } from '../../server/downloads/queue.ts';
 import { makeDeezer } from '../../server/recs/deezer.ts';
 import { fakeDeezer } from '../fixtures/fake-deezer.ts';
+import { offsetAt } from '../../src/api/videoSync.ts';
 import { makeTestApp } from './helpers.ts';
 
 const FAKE = resolve('tests/fixtures/fake-ytdlp.mjs');
@@ -66,7 +67,7 @@ describe('videoclips', () => {
   it('la canción sale con hasVideo y el desfase, y el vídeo se sirve con Range', async () => {
     const track = await get<Track>(`/tracks/${jobs[9401]!.trackId}`, user.token);
     expect(track).toMatchObject({ hasVideo: true });
-    expect(Math.abs(track.videoOffsetMs! - 1500)).toBeLessThanOrEqual(40);
+    expect(Math.abs(offsetAt(track.videoSync!, 0) - 1500)).toBeLessThanOrEqual(40);
     const full = await t.request(`/api/v1/tracks/${track.id}/video`, { token: user.token });
     expect(full.status).toBe(200);
     expect(full.headers.get('content-type')).toBe('video/mp4');

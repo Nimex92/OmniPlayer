@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { Playback, Track } from '../../src/api/types.ts';
 import { deviceLabel, isDifferent, snapshot } from '../../src/player/snapshot.ts';
 
-const track = (id: string): Track => ({ id, title: id, artist: 'A', album: 'B', albumId: 'b', artistId: 'a', trackNo: null, discNo: null, durationMs: 1000, codec: null, bitrate: null, hasCover: false, hasVideo: false, videoOffsetMs: null });
+const track = (id: string): Track => ({ id, title: id, artist: 'A', album: 'B', albumId: 'b', artistId: 'a', trackNo: null, discNo: null, durationMs: 1000, codec: null, bitrate: null, hasCover: false, hasVideo: false, videoSync: null });
 const queue = { tracks: [track('a'), track('b'), track('c')], order: [2, 0, 1], index: 1, repeat: 'all' as const, shuffle: true };
 
 describe('lo que se guarda para seguir por donde iba', () => {

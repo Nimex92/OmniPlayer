@@ -13,6 +13,7 @@ import { toast } from '../ui/Toast.tsx';
  */
 
 const final = (j: DownloadJob) => j.status === 'done' || j.status === 'failed';
+const clipPending = (j: DownloadJob) => j.videoStatus === 'pending' || j.videoStatus === 'searching';
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /** Descargas en curso en esta pestaña, por id de Deezer. */
@@ -55,11 +56,26 @@ async function download(t: ExternalTrack, qc: QueryClient) {
     const untouched = (usePlayer.getState().current?.id ?? null) === before;
     if (useDownloads.getState().latest === t.deezerId && untouched) await playTrack(job.trackId);
     else toast(`«${t.title}» ya está en tu biblioteca`);
+    void waitForClip(job);
   } catch (e) {
     toast((e as Error).message);
   } finally {
     setJob(t.deezerId, null);
   }
+}
+
+/**
+ * El videoclip se busca después de que la canción ya suena. Cuando llega, si esa canción sigue sonando, se le añade
+ * sin cortar nada (el reproductor en grande lo enseña en cuanto lo sabe).
+ */
+async function waitForClip(job: DownloadJob) {
+  for (let i = 0; i < 150 && clipPending(job); i++) {
+    await sleep(2000);
+    job = await api<DownloadJob>(`/downloads/${job.id}`).catch(() => job);
+  }
+  if (job.videoStatus !== 'done' || !job.trackId) return;
+  const fresh = await api<Track>(`/tracks/${job.trackId}`).catch(() => null);
+  if (fresh) usePlayer.setState((s) => (s.current?.id === fresh.id ? { current: fresh } : {}));
 }
 
 /** El ▶ de una canción de fuera: la de tu biblioteca si ya la tienes; si no, descargar (admin) o el fragmento. */
@@ -116,7 +132,7 @@ export const useAdminDownloads = (enabled = true) =>
     queryKey: ['admin', 'downloads'],
     enabled,
     queryFn: async () => (await api<{ items: DownloadJob[] }>('/admin/downloads')).items,
-    refetchInterval: (q) => (q.state.data?.some((j) => !final(j)) ? 2000 : false),
+    refetchInterval: (q) => (q.state.data?.some((j) => !final(j) || clipPending(j)) ? 2000 : false),
   });
 
 /** Borrar de la biblioteca lo que bajó OmniPlayer (o un intento fallido). */

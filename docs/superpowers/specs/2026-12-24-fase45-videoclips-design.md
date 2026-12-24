@@ -72,3 +72,18 @@ con la música, en lugar de la portada. Ya bajamos de YouTube, así que también
 - Comprobar por el sonido en vez de fiarse del título: es lo que evita poner el clip de otra canción o desfasado.
 - El clip no se re-codifica ni se recorta: se guarda tal cual y el desfase se aplica al reproducir.
 - Ajuste «Videoclips» activado por defecto.
+
+## Cambio tras la prueba real (2026-12-24)
+
+Con clips reales de YouTube, un único desfase no bastaba: el clip oficial de «Bring Me to Life» tiene imágenes
+añadidas a mitad (el desfase pasa de 6,8 s a 11,4 s y a 12,8 s) y su encaje global daba 0,13, así que se habría
+descartado. Ahora la canción se compara por tramos de 10 s:
+
+- Cada tramo busca su desfase en el clip (−10 a +90 s). Cuenta si su correlación es ≥ 0,4, coincide (±60 ms) con un
+  tramo vecino y no se aleja más de 30 s del desfase del tramo seguido más largo (eso último descarta estribillos o
+  bucles que se repiten más adelante, como pasaba con «Get Lucky»).
+- `score` = parte de los tramos que cuentan; se acepta con ≥ 0,5. En la prueba (6 canciones, 18 candidatos): clips
+  buenos 0,69–1,00; otras versiones o montajes 0,00–0,39; el clip de otra canción, 0,00 siempre.
+- La tabla guarda `sync` (JSON `[{atMs, offsetMs}]`, un punto por cada cambio de desfase) además de `offset_ms` (el
+  primero). La API da `Track.videoSync` y la web aplica el desfase del tramo en que está la canción
+  (`src/api/videoSync.ts`, compartido con la futura app de Android).

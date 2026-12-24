@@ -57,7 +57,7 @@ components:
         coverTrackId: { type: [string, 'null'] }
     Track:
       type: object
-      required: [id, title, artist, album, albumId, artistId, trackNo, discNo, durationMs, codec, bitrate, hasCover, hasVideo, videoOffsetMs]
+      required: [id, title, artist, album, albumId, artistId, trackNo, discNo, durationMs, codec, bitrate, hasCover, hasVideo, videoSync]
       properties:
         id: { type: string, description: MD5 del flujo de audio; estable aunque el archivo se mueva o se reetiquete. }
         title: { type: string }
@@ -72,7 +72,10 @@ components:
         bitrate: { type: [integer, 'null'], description: kbps }
         hasCover: { type: boolean }
         hasVideo: { type: boolean, description: 'Tiene videoclip (sin sonido) en /tracks/{id}/video.' }
-        videoOffsetMs: { type: [integer, 'null'], description: Momento del clip = momento de la canción + desfase. }
+        videoSync:
+          type: [array, 'null']
+          description: 'Desde atMs de la canción, momento del clip = momento de la canción + offsetMs (varios tramos si el clip está montado).'
+          items: { type: object, required: [atMs, offsetMs], properties: { atMs: { type: integer }, offsetMs: { type: integer } } }
     Playlist:
       type: object
       required: [id, name, trackCount, durationMs, coverTrackIds, createdAt, updatedAt]
