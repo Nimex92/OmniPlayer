@@ -113,7 +113,8 @@ export function makeHub(deps: HubDeps): Hub {
 
   const command = (a: Account, from: DeviceConn, cmd: Extract<ClientMessage, { type: 'command' }>['command']) => {
     const active = a.activeId ? a.devices.get(a.activeId) : undefined;
-    const target = active && (a.lastState?.playing && a.activeConn ? a.activeConn : lastUsedOf(active));
+    // La conexión activa (la que suena, o la que recibió el traspaso), esté sonando o en pausa; la usada más tarde solo si ya no está.
+    const target = a.activeConn ?? (active ? lastUsedOf(active) : null);
     if (!target) return from.send({ type: 'error', message: NOBODY_PLAYING });
     if (cmd.kind !== 'playQueue') return target.send({ type: 'command', command: cmd });
     const tracks = deps.tracks(cmd.trackIds);
@@ -194,7 +195,6 @@ export function makeHub(deps: HubDeps): Hub {
           }
           return;
         case 'command':
-          // Se elige el destino antes de contar el uso, para que una orden no vuelva a quien la manda.
           command(a, conn, msg.command);
           found.meta.lastUsed = now;
           return;

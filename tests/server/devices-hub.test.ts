@@ -189,12 +189,33 @@ describe('hub de dispositivos', () => {
     fresh.receive('u1', Y, { type: 'command', command: { kind: 'play' } });
     expect(X2.sent).toEqual([{ type: 'command', command: { kind: 'play' } }]);
     clock = 13;
-    fresh.receive('u1', X1, { type: 'transfer', to: 'X' }); // ya es el activo: nada, pero cuenta como uso
+    fresh.receive('u1', X1, { type: 'transfer', to: 'X' }); // ya es el activo: nada
     expect(X1.sent).toEqual([]);
     clear(X1, X2, Y);
+    // Aunque X1 se haya usado más tarde, la orden sigue yendo a la que recibió el traspaso.
     fresh.receive('u1', Y, { type: 'command', command: { kind: 'play' } });
-    expect(X1.sent).toEqual([{ type: 'command', command: { kind: 'play' } }]);
-    expect(X2.sent).toEqual([]);
+    expect(X2.sent).toEqual([{ type: 'command', command: { kind: 'play' } }]);
+    expect(X1.sent).toEqual([]);
+  });
+
+  it('con la pestaña activa en pausa, las órdenes de otra pestaña del mismo equipo van a la activa', () => {
+    const A1 = conn('A1'), A2 = conn('A2');
+    clock = 1;
+    hub.join('u1', info('A'), A1);
+    hub.join('u1', info('A'), A2);
+    hub.receive('u1', A1, { type: 'state', state: st() });
+    clock = 2;
+    hub.receive('u1', A1, { type: 'state', state: st({ playing: false }) });
+    clear(A1, A2);
+    clock = 3;
+    hub.receive('u1', A2, { type: 'command', command: { kind: 'seek', positionMs: 5000 } });
+    clock = 4;
+    hub.receive('u1', A2, { type: 'command', command: { kind: 'play' } });
+    expect(A1.sent).toEqual([
+      { type: 'command', command: { kind: 'seek', positionMs: 5000 } },
+      { type: 'command', command: { kind: 'play' } },
+    ]);
+    expect(A2.sent).toEqual([]);
   });
 
   it('cerrar la pestaña que suena no quita el equipo', () => {
