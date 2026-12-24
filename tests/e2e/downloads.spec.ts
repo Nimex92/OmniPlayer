@@ -75,6 +75,12 @@ test('admin: en un artista de fuera, el play descarga; se borra desde el «⋯»
   const clip = now.locator('video[aria-label="Videoclip de Bring Me to Life"]');
   await expect(clip).toHaveCSS('opacity', '1', { timeout: 30_000 });
   await expect.poll(() => clip.evaluate((v: HTMLVideoElement) => !v.paused && v.currentTime > 0)).toBe(true);
+  // El clip va de fondo arriba, a todo lo ancho, y se difumina hacia los controles; la portada se aparta.
+  await expect(now.getByRole('img', { name: 'Carátula de Fallen' })).toBeHidden();
+  const box = (await clip.boundingBox())!;
+  expect(box.x).toBeLessThanOrEqual(0);
+  expect(box.width).toBeGreaterThanOrEqual(page.viewportSize()!.width);
+  expect(await clip.evaluate((v) => getComputedStyle(v).maskImage)).toContain('linear-gradient');
   // Apagado el ajuste, vuelve la portada y no se pide el vídeo.
   await now.getByRole('switch', { name: /Videoclips/ }).uncheck({ force: true });
   await expect(clip).toHaveCount(0);

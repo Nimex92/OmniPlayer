@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { Track } from '../api/types.ts';
 import { engine } from './audio.ts';
 import { usePlayer } from './store.ts';
@@ -7,18 +7,23 @@ import { offsetAt } from '../api/videoSync.ts';
 
 /** Desvío máximo entre el vídeo y la música antes de recolocarlo. */
 const MAX_DRIFT_S = 0.3;
+/** Arriba se ve entero; hacia abajo se funde con el fondo, donde están los controles. */
+const FADE = 'linear-gradient(to bottom, black 0%, black 50%, transparent 100%)';
 
 /**
- * El videoclip de la canción (sin sonido), sincronizado con el audio: momento del clip = momento de la canción +
- * desfase de ese tramo (cambia si el clip tiene imágenes añadidas: entonces salta por encima de ellas). Mientras no le toca (intro de la canción, o el clip ya acabó) se ve la portada (`fallback`).
- * Solo existe con el reproductor en grande abierto, así que no gasta datos si no se ve.
+ * El videoclip de la canción (sin sonido) de fondo en la parte de arriba del reproductor en grande, a todo lo ancho y
+ * difuminándose hacia abajo. Va sincronizado con el audio: momento del clip = momento de la canción + desfase de ese
+ * tramo. Mientras no le toca (intro de la canción, o el clip ya acabó) no se ve y `onVisible(false)` devuelve la
+ * portada. Solo existe con el reproductor en grande abierto, así que no gasta datos si no se ve.
  */
-export function TrackVideo({ track, fallback }: { track: Track; fallback: ReactNode }) {
+export function TrackVideo({ track, onVisible }: { track: Track; onVisible: (visible: boolean) => void }) {
   const on = useVideoSetting((s) => s.on);
   const isPlaying = usePlayer((s) => s.isPlaying);
   const ref = useRef<HTMLVideoElement>(null);
   const [visible, setVisible] = useState(false);
   const show = on && track.hasVideo;
+
+  useEffect(() => onVisible(show && visible), [show, visible, onVisible]);
 
   useEffect(() => {
     setVisible(false);
@@ -44,27 +49,32 @@ export function TrackVideo({ track, fallback }: { track: Track; fallback: ReactN
     return () => clearInterval(timer);
   }, [show, track.id, track.videoSync]);
 
-  // Pausa y saltos se notan al momento, sin esperar al siguiente tic.
+  // La pausa se nota al momento, sin esperar al siguiente tic.
   useEffect(() => {
     const v = ref.current;
     if (v && !isPlaying) v.pause();
   }, [isPlaying]);
 
-  if (!show) return <>{fallback}</>;
+  if (!show) return null;
   return (
-    <div className="relative">
-      <div className={visible ? 'invisible' : ''}>{fallback}</div>
+    <div aria-hidden={!visible} className={`pointer-events-none absolute inset-0 transition-opacity duration-700 ${visible ? 'opacity-100' : 'opacity-0'}`}>
       <video
         ref={ref}
         key={track.id}
         src={`/api/v1/tracks/${track.id}/video`}
         aria-label={`Videoclip de ${track.title}`}
-        aria-hidden={!visible}
         muted
         playsInline
         preload="auto"
         disablePictureInPicture
-        className={`absolute inset-0 m-auto max-h-full w-full rounded-lg bg-black object-contain shadow-[0_16px_56px_rgb(0_0_0/0.6)] transition-opacity duration-300 ${visible ? 'opacity-100' : 'pointer-events-none opacity-0'}`}
+        className="absolute inset-x-0 top-0 h-[68dvh] w-full object-cover md:h-dvh"
+        style={{ maskImage: FADE, WebkitMaskImage: FADE }}
+      />
+      {/* Que se lean la cabecera (arriba) y, en escritorio, los controles (a la derecha). */}
+      <div className="absolute inset-x-0 top-0 h-32 bg-gradient-to-b from-black/55 to-transparent" />
+      <div
+        className="absolute inset-0 hidden md:block"
+        style={{ background: 'linear-gradient(to left, var(--color-ink) 0%, color-mix(in oklab, var(--color-ink) 88%, transparent) 38%, transparent 70%)' }}
       />
     </div>
   );

@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ChevronDown } from 'lucide-react';
 import { usePlayer } from './store.ts';
@@ -23,6 +23,8 @@ export function NowPlaying() {
   const setExpanded = usePlayer((s) => s.setExpanded);
   const ref = useRef<HTMLDialogElement>(null);
   const color = useCoverColor(track?.hasCover ? track.id : null);
+  // Con el videoclip de fondo, la portada se aparta (deja su hueco para que los controles no salten).
+  const [video, setVideo] = useState(false);
 
   useEffect(() => {
     const d = ref.current;
@@ -36,10 +38,11 @@ export function NowPlaying() {
       ref={ref}
       aria-label="Reproduciendo"
       onClose={() => setExpanded(false)}
-      className="m-0 h-dvh max-h-none w-screen max-w-none bg-ink p-0 text-fog backdrop:bg-ink"
+      className="relative m-0 h-dvh max-h-none w-screen max-w-none bg-ink p-0 text-fog backdrop:bg-ink"
       style={{ backgroundImage: `linear-gradient(180deg, ${color} 0%, color-mix(in oklab, ${color} 40%, var(--color-ink)) 50%, var(--color-ink) 100%)` }}
     >
-      <div className="mx-auto flex min-h-full max-w-md flex-col px-6 pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1.5rem,env(safe-area-inset-bottom))] md:max-w-5xl md:px-10">
+      <TrackVideo track={track} onVisible={setVideo} />
+      <div className="relative mx-auto flex min-h-full max-w-md flex-col px-6 pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1.5rem,env(safe-area-inset-bottom))] md:max-w-5xl md:px-10">
         <header className="grid grid-cols-[2.75rem_minmax(0,1fr)_2.75rem] items-center">
           <button type="button" onClick={close} aria-label="Cerrar reproductor" className="-ml-2 grid size-11 place-items-center rounded-full text-fog/80 transition hover:scale-105 hover:text-fog">
             <ChevronDown className="size-7" aria-hidden />
@@ -57,16 +60,11 @@ export function NowPlaying() {
 
         <div className="flex flex-1 flex-col md:grid md:grid-cols-[minmax(0,1fr)_minmax(0,24rem)] md:items-center md:gap-12">
           <div className="my-8 md:my-10">
-            <TrackVideo
-              track={track}
-              fallback={
-                <Cover
-                  trackId={track.hasCover ? track.id : null}
-                  alt={`Carátula de ${track.album}`}
-                  size={600}
-                  className="mx-auto w-full max-w-[min(100%,58vh)] rounded-lg shadow-[0_16px_56px_rgb(0_0_0/0.6)]"
-                />
-              }
+            <Cover
+              trackId={track.hasCover ? track.id : null}
+              alt={`Carátula de ${track.album}`}
+              size={600}
+              className={`mx-auto w-full max-w-[min(100%,58vh)] rounded-lg shadow-[0_16px_56px_rgb(0_0_0/0.6)] transition-opacity duration-700 ${video ? 'invisible opacity-0' : 'opacity-100'}`}
             />
           </div>
 
