@@ -218,18 +218,31 @@ class ScreensTest {
         connectivity: dev.nimex.omniplayer.playback.Connectivity = net,
         devices: FakeRemoteLink = FakeRemoteLink(),
         controls: PlayerControls = player,
-    ) = UiDeps(
-        api = api, connectivity = connectivity, offline = offline, downloads = downloads, likes = likes,
-        playlists = dev.nimex.omniplayer.playlists.Playlists(api, downloads, messages),
-        messages = messages, player = controls, coverUrl = ::coverFile, externalPictureUrl = { null }, externalCoverUrl = { null },
-        play = { tracks, start, shuffle, _ -> controls.playQueue(tracks, start, shuffle) },
-        likeToggle = { _, _ -> }, radio = {}, appScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Unconfined),
-        logout = { loggedOut += Unit },
-        account = MutableStateFlow(Account("u1", "Lucía Prieto", "lucia@example.com", "musica.example")),
-        avatarUrl = { _, _ -> null },
-        onProfileChanged = {},
-        devices = devices,
-    )
+    ): UiDeps {
+        val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Unconfined)
+        val playOne: (List<dev.nimex.omniplayer.api.Track>) -> Unit = { controls.playQueue(it, 0, false) }
+        val preview = dev.nimex.omniplayer.discover.PreviewPlayer(FakeClipAudio(), controls, { null }, messages, scope)
+        val externalDownloads =
+            dev.nimex.omniplayer.discover.ExternalDownloads(api, controls, playOne, messages, scope, {})
+        return UiDeps(
+            api = api, connectivity = connectivity, offline = offline, downloads = downloads, likes = likes,
+            playlists = dev.nimex.omniplayer.playlists.Playlists(api, downloads, messages),
+            messages = messages, player = controls, coverUrl = ::coverFile, externalPictureUrl = { null }, externalCoverUrl = { null },
+            play = { tracks, start, shuffle, _ -> controls.playQueue(tracks, start, shuffle) },
+            likeToggle = { _, _ -> }, radio = {}, appScope = scope,
+            logout = { loggedOut += Unit },
+            account = MutableStateFlow(Account("u1", "Lucía Prieto", "lucia@example.com", "musica.example")),
+            avatarUrl = { _, _ -> null },
+            onProfileChanged = {},
+            devices = devices,
+            preview = preview,
+            externalDownloads = externalDownloads,
+            externalPlay = dev.nimex.omniplayer.discover.ExternalPlay(
+                preview, externalDownloads, api, playOne, { false }, messages, scope,
+            ),
+            libraryChanged = kotlinx.coroutines.flow.MutableSharedFlow(),
+        )
+    }
 
     private fun waitFor(text: String) = compose.waitUntil(5_000) {
         compose.onAllNodes(hasText(text)).fetchSemanticsNodes().isNotEmpty()

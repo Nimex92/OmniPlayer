@@ -16,6 +16,7 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -27,13 +28,18 @@ import androidx.core.content.ContextCompat
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import dev.nimex.omniplayer.AppGraph
+import dev.nimex.omniplayer.api.Track
 import dev.nimex.omniplayer.api.User
+import dev.nimex.omniplayer.discover.ExternalDownloads
+import dev.nimex.omniplayer.discover.ExternalPlay
+import dev.nimex.omniplayer.discover.PreviewPlayer
 import dev.nimex.omniplayer.session.SessionState
 import dev.nimex.omniplayer.ui.components.OmniIcons
 import dev.nimex.omniplayer.ui.login.serverLabel
 import dev.nimex.omniplayer.ui.player.MiniPlayer
 import dev.nimex.omniplayer.ui.theme.OmniColors
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.map
@@ -91,6 +97,41 @@ fun OmniRoot(graph: AppGraph, player: PlayerConnection, user: User) {
             done = { doneNow.value },
             beforeLocalPlay = { askNotificationsOnce(context) { notifications.launch(it) } },
         )
+        // Lo de fuera que pone algo a sonar se lanza en appScope (IO): vuelve al hilo principal para el reproductor.
+        val playOne: (List<Track>) -> Unit = { tracks ->
+            graph.appScope.launch(Dispatchers.Main) { play(tracks, 0, false, true) }
+        }
+        // El fragmento se maneja en el hilo principal y vive lo que esta raíz.
+        val preview = PreviewPlayer(
+            audio = graph.previewAudio,
+            player = controls,
+            previewUrl = { id ->
+                try {
+                    graph.api.externalPreviewUrl(id).toString()
+                } catch (e: IOException) {
+                    null
+                }
+            },
+            messages = graph.messages,
+            scope = CoroutineScope(controlsScope.coroutineContext + Dispatchers.Main.immediate),
+        )
+        val externalDownloads = ExternalDownloads(
+            api = graph.api,
+            player = controls,
+            play = playOne,
+            messages = graph.messages,
+            scope = graph.appScope,
+            onLibraryChanged = { graph.libraryChanged.tryEmit(Unit) },
+        )
+        val externalPlay = ExternalPlay(
+            preview = preview,
+            downloads = externalDownloads,
+            api = graph.api,
+            play = playOne,
+            isAdmin = { account.value?.isAdmin == true },
+            messages = graph.messages,
+            scope = graph.appScope,
+        )
         UiDeps(
             api = graph.api,
             connectivity = graph.connectivity,
@@ -145,8 +186,14 @@ fun OmniRoot(graph: AppGraph, player: PlayerConnection, user: User) {
                 }
             },
             devices = graph.devices,
+            preview = preview,
+            externalDownloads = externalDownloads,
+            externalPlay = externalPlay,
+            libraryChanged = graph.libraryChanged,
         )
     }
+    // Al cerrar sesión (o cerrar la actividad) no sigue sonando el fragmento.
+    DisposableEffect(graph) { onDispose { graph.previewAudio.stop() } }
 
     OmniShell(deps, user.name)
 }

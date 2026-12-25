@@ -252,6 +252,9 @@ class OmniApi(
 
     fun externalCoverUrl(deezerId: Long): HttpUrl = url("discover", "tracks", deezerId.toString(), "cover")
 
+    /** Fragmento de 30 s de una canción de Deezer (con el Bearer, como las portadas). */
+    fun externalPreviewUrl(deezerId: Long): HttpUrl = url("discover", "tracks", deezerId.toString(), "preview")
+
     fun avatarUrl(userId: String, version: Long): HttpUrl =
         url("users", userId, "avatar").newBuilder().addQueryParameter("v", version.toString()).build()
 

@@ -2,7 +2,11 @@ package dev.nimex.omniplayer.ui
 
 import androidx.compose.runtime.staticCompositionLocalOf
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import dev.nimex.omniplayer.discover.ExternalDownloads
+import dev.nimex.omniplayer.discover.ExternalPlay
+import dev.nimex.omniplayer.discover.PreviewPlayer
 import dev.nimex.omniplayer.api.MyProfile
 import dev.nimex.omniplayer.api.LibraryApi
 import dev.nimex.omniplayer.api.Track
@@ -47,6 +51,14 @@ class UiDeps(
     val onProfileChanged: (MyProfile) -> Unit,
     /** Canal de dispositivos: quién suena, el selector «Dispositivos» y las órdenes al que suena. */
     val devices: RemoteLink,
+    /** Fragmentos de 30 s de la música de fuera. */
+    val preview: PreviewPlayer,
+    /** Descargas de fuera en curso (administradores). */
+    val externalDownloads: ExternalDownloads,
+    /** El ▶ de una canción de fuera: la tuya, descargarla o su fragmento. */
+    val externalPlay: ExternalPlay,
+    /** Avisa cuando la biblioteca cambia: lo que dependa de ella se vuelve a pedir. */
+    val libraryChanged: SharedFlow<Unit>,
 )
 
 /** La cuenta con la sesión iniciada: id, nombre, correo, servidor (sin «https://») y versión de la foto. */

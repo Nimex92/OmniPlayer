@@ -306,3 +306,14 @@ class FakeRemoteLink(initial: DevicesState = DevicesState()) : RemoteLink {
         return true
     }
 }
+
+/** Audio de fragmentos falso: apunta cada llamada; [emit] hace de aviso del reproductor. */
+class FakeClipAudio : dev.nimex.omniplayer.discover.ClipAudio {
+    val calls = mutableListOf<String>()
+    override var onState: (playing: Boolean, failed: Boolean) -> Unit = { _, _ -> }
+    override fun play(url: String) { calls += "play:$url" }
+    override fun pause() { calls += "pause" }
+    override fun resume() { calls += "resume" }
+    override fun stop() { calls += "stop" }
+    fun emit(playing: Boolean, failed: Boolean = false) = onState(playing, failed)
+}
