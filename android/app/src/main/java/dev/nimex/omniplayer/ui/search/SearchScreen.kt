@@ -16,6 +16,12 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.DisposableEffect
+import dev.nimex.omniplayer.ui.components.ExternalTrackRow
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -54,12 +60,16 @@ fun SearchScreen(
     onOpenPlaylist: (String) -> Unit,
 ) {
     val deps = LocalDeps.current
-    val vm: SearchViewModel = viewModel { SearchViewModel(deps.api, deps.connectivity, deps.offline) }
+    val vm: SearchViewModel = viewModel { SearchViewModel(deps.api, deps.connectivity, deps.offline, deps.searchSettings, deps.libraryChanged) }
     val s by vm.state.collectAsStateWithLifecycle()
     val liked by deps.likes.liked.collectAsStateWithLifecycle()
     val done by deps.offline.doneIds.collectAsStateWithLifecycle(emptySet())
     val now by deps.player.nowPlaying.collectAsStateWithLifecycle()
     val online by deps.connectivity.online.collectAsStateWithLifecycle()
+    val account by deps.account.collectAsStateWithLifecycle()
+    // Al salir del buscador se para el fragmento de fuera que estuviera sonando.
+    DisposableEffect(Unit) { onDispose { deps.preview.stop() } }
+    val outside = !s.offline && s.scope == SearchScope.OUTSIDE
     val tracks = s.result.tracks
     val people = s.result.people
     val lists = s.result.playlists
@@ -89,11 +99,30 @@ fun SearchScreen(
                 ),
             )
         }
+        if (!s.offline) {
+            item(key = "ambitos") {
+                Row(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SCOPES.forEach { (value, label) ->
+                        FilterChip(
+                            selected = s.scope == value,
+                            onClick = { vm.setScope(value) },
+                            label = { Text(label) },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = OmniColors.Violet,
+                                selectedLabelColor = OmniColors.Fog,
+                                labelColor = OmniColors.Haze,
+                            ),
+                        )
+                    }
+                }
+            }
+        }
         if (s.offline) item(key = "offline") { OfflineBanner("Sin conexión: se busca en lo descargado") }
-        if (s.searching) item(key = "cargando") { Loading() }
-        s.error?.let { item(key = "error") { ErrorBox(it) } }
-        if (!s.searching && s.query.isNotBlank() && s.error == null && s.result.artists.isEmpty() &&
-            s.result.albums.isEmpty() && tracks.isEmpty() && people.isEmpty() && lists.isEmpty()
+        if (s.searching && !outside) item(key = "cargando") { Loading() }
+        if (!outside) s.error?.let { item(key = "error") { ErrorBox(it) } }
+        val external = s.visibleExternal
+        if (!outside && !s.searching && s.query.isNotBlank() && s.error == null && s.result.artists.isEmpty() &&
+            s.result.albums.isEmpty() && tracks.isEmpty() && people.isEmpty() && lists.isEmpty() && external.isEmpty()
         ) {
             item(key = "vacio") { ErrorBox("No hay resultados para «${s.query.trim()}».") }
         }
@@ -128,8 +157,50 @@ fun SearchScreen(
                 addToPlaylist = online,
             )
         }
+        if (outside) {
+            if (s.query.trim().length >= 2) {
+                item(key = "fuera-titulo") { OutsideTitle(account?.isAdmin == true) }
+                when {
+                    s.externalSearching -> item(key = "fuera-buscando") { Text(
+                        "Buscando fuera de tu biblioteca…", color = OmniColors.Haze,
+                        style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(16.dp),
+                    ) }
+                    s.externalFailed -> item(key = "fuera-fallo") {
+                        ErrorBox("Ahora no se puede buscar fuera de tu biblioteca. Prueba en un rato.")
+                    }
+                    s.external.isEmpty() -> item(key = "fuera-vacio") {
+                        ErrorBox("No hay nada con «${s.query.trim()}» fuera de tu biblioteca.")
+                    }
+                    else -> {
+                        items(external, key = { "x-${it.deezerId}" }) { t -> ExternalTrackRow(t, "${t.artist} • ${t.album}") }
+                        if (s.external.size > s.shown) item(key = "fuera-mas") {
+                            TextButton(onClick = vm::showMore, modifier = Modifier.padding(horizontal = 8.dp)) { Text("Mostrar más") }
+                        }
+                    }
+                }
+            }
+        } else if (external.isNotEmpty()) {
+            item(key = "fuera-titulo") { OutsideTitle(account?.isAdmin == true) }
+            items(external, key = { "x-${it.deezerId}" }) { t -> ExternalTrackRow(t, "${t.artist} • ${t.album}") }
+        }
         item(key = "fin") { Spacer(Modifier.padding(12.dp)) }
     }
+}
+
+private val SCOPES = listOf(
+    SearchScope.ALL to "Todo",
+    SearchScope.LIBRARY to "Tu biblioteca",
+    SearchScope.OUTSIDE to "Fuera de tu biblioteca",
+)
+
+@Composable
+private fun OutsideTitle(admin: Boolean) {
+    SectionTitle("Fuera de tu biblioteca")
+    Text(
+        if (admin) "Dale al play y se descarga a tu biblioteca." else "Escucha 30 segundos de cada una.",
+        color = OmniColors.Haze, style = MaterialTheme.typography.bodySmall,
+        modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 4.dp),
+    )
 }
 
 @Composable

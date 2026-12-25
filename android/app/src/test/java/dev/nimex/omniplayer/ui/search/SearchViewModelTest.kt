@@ -3,7 +3,15 @@ package dev.nimex.omniplayer.ui.search
 import android.content.Context
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
+import androidx.datastore.preferences.core.PreferenceDataStoreFactory
+import dev.nimex.omniplayer.api.ExternalTrack
 import dev.nimex.omniplayer.api.Person
+import java.io.File
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.test.TestScope
+import org.junit.rules.TemporaryFolder
 import dev.nimex.omniplayer.api.Playlist
 import dev.nimex.omniplayer.api.PlaylistOwner
 import dev.nimex.omniplayer.api.SearchResult
@@ -61,9 +69,122 @@ class SearchViewModelTest {
     @After
     fun tearDown() = db.close()
 
+    @get:Rule val tmp = TemporaryFolder()
+    private val changed = MutableSharedFlow<Unit>()
+
+    private fun settings(scope: CoroutineScope, name: String = "busqueda.preferences_pb") =
+        SearchSettings(PreferenceDataStoreFactory.create(scope = scope) { File(tmp.root, name) })
+
+    private fun TestScope.vm(
+        net: FakeConnectivity,
+        off: dev.nimex.omniplayer.data.OfflineLibrary = RoomOfflineLibrary(db),
+        settings: SearchSettings = settings(backgroundScope),
+    ) = SearchViewModel(api, net, off, settings, changed)
+
+    private fun ext(n: Int) = (1..n).map { ExternalTrack(it.toLong(), "Fuera $it", "Art", "Alb", 1000) }
+
+    @Test
+    fun elAmbitoSeGuardaYSeLee() = runTest(main.dispatcher) {
+        val st = settings(backgroundScope)
+        assertEquals(SearchScope.ALL, st.scope.first())
+        st.setScope(SearchScope.OUTSIDE)
+        assertEquals(SearchScope.OUTSIDE, st.scope.first())
+        val v = vm(FakeConnectivity(true), settings = settings(backgroundScope, "otra.preferences_pb"))
+        v.setScope(SearchScope.LIBRARY)
+        advanceUntilIdle()
+        assertEquals(SearchScope.LIBRARY, v.state.value.scope)
+    }
+
+    @Test
+    fun fueraNoLlamaASearch() = runTest(main.dispatcher) {
+        val v = vm(FakeConnectivity(true))
+        v.setScope(SearchScope.OUTSIDE)
+        v.setQuery("sol")
+        advanceUntilIdle()
+        assertEquals(listOf("externalSearch:sol"), api.calls)
+        assertEquals(1, v.state.value.external.size)
+    }
+
+    @Test
+    fun tuBibliotecaNoLlamaAExternalSearch() = runTest(main.dispatcher) {
+        val v = vm(FakeConnectivity(true))
+        v.setScope(SearchScope.LIBRARY)
+        v.setQuery("sol")
+        advanceUntilIdle()
+        assertEquals(listOf("search:sol"), api.calls)
+        assertTrue(v.state.value.external.isEmpty())
+    }
+
+    @Test
+    fun conUnaLetraNoSeBuscaFuera() = runTest(main.dispatcher) {
+        val v = vm(FakeConnectivity(true))
+        v.setQuery("s")
+        advanceUntilIdle()
+        assertEquals(listOf("search:s"), api.calls)
+    }
+
+    @Test
+    fun enTodoSeEnsenanComoMuchoDiezDeFuera() = runTest(main.dispatcher) {
+        api.externalSearchResult = ext(30)
+        val v = vm(FakeConnectivity(true))
+        v.setQuery("sol")
+        advanceUntilIdle()
+        assertEquals(10, v.state.value.visibleExternal.size)
+        v.setScope(SearchScope.OUTSIDE)
+        advanceUntilIdle()
+        assertEquals(25, v.state.value.visibleExternal.size)
+        v.showMore()
+        assertEquals(30, v.state.value.visibleExternal.size)
+        assertEquals(50, v.state.value.shown)
+    }
+
+    @Test
+    fun falloDeFueraEnTodoNoSeVe() = runTest(main.dispatcher) {
+        api.failingOn += "externalSearch"
+        val v = vm(FakeConnectivity(true))
+        v.setQuery("sol")
+        advanceUntilIdle()
+        assertTrue(v.state.value.externalFailed)
+        assertEquals(null, v.state.value.error)
+        assertEquals(listOf("s1"), v.state.value.result.tracks.map { it.id })
+        assertTrue(v.state.value.visibleExternal.isEmpty())
+    }
+
+    @Test
+    fun falloDeFueraEnFueraSeDice() = runTest(main.dispatcher) {
+        api.failingOn += "externalSearch"
+        val v = vm(FakeConnectivity(true))
+        v.setScope(SearchScope.OUTSIDE)
+        v.setQuery("sol")
+        advanceUntilIdle()
+        assertTrue(v.state.value.externalFailed)
+        assertEquals(null, v.state.value.error)
+    }
+
+    @Test
+    fun sinRedNoSeBuscaFuera() = runTest(main.dispatcher) {
+        val v = vm(FakeConnectivity(false))
+        v.setScope(SearchScope.OUTSIDE)
+        v.setQuery("cancion")
+        advanceUntilIdle()
+        assertTrue(api.calls.isEmpty())
+        assertEquals(listOf("d1"), v.state.value.result.tracks.map { it.id })
+    }
+
+    @Test
+    fun cuandoCambiaLaBibliotecaSeRepiteLaBusqueda() = runTest(main.dispatcher) {
+        val v = vm(FakeConnectivity(true))
+        v.setQuery("sol")
+        advanceUntilIdle()
+        changed.emit(Unit)
+        advanceUntilIdle()
+        assertEquals(2, api.calls.count { it == "search:sol" })
+        assertEquals(2, api.calls.count { it == "externalSearch:sol" })
+    }
+
     @Test
     fun sinRedBuscaEnLoDescargadoSinAcentos() = runTest(main.dispatcher) {
-        val vm = SearchViewModel(api, FakeConnectivity(false), RoomOfflineLibrary(db))
+        val vm = vm(FakeConnectivity(false))
         vm.setQuery("cancion")
         advanceUntilIdle()
         assertEquals(listOf("d1"), vm.state.value.result.tracks.map { it.id })
@@ -73,10 +194,10 @@ class SearchViewModelTest {
 
     @Test
     fun conRedBuscaEnElServidor() = runTest(main.dispatcher) {
-        val vm = SearchViewModel(api, FakeConnectivity(true), RoomOfflineLibrary(db))
+        val vm = vm(FakeConnectivity(true))
         vm.setQuery("  sol ")
         advanceUntilIdle()
-        assertEquals(listOf("search:sol"), api.calls)
+        assertEquals(listOf("search:sol"), api.calls.filter { it.startsWith("search:") })
         assertEquals(listOf("s1"), vm.state.value.result.tracks.map { it.id })
     }
 
@@ -87,7 +208,7 @@ class SearchViewModelTest {
             people = listOf(Person("u2", "Ana")),
             playlists = listOf(Playlist("p9", "Ruta", 1, 1, emptyList(), 1, 1, owner = PlaylistOwner("u2", "Ana"), isPublic = true)),
         )
-        val vm = SearchViewModel(api, FakeConnectivity(true), RoomOfflineLibrary(db))
+        val vm = vm(FakeConnectivity(true))
         vm.setQuery("ana")
         advanceUntilIdle()
         assertEquals(listOf("u2"), vm.state.value.result.people.map { it.id })
@@ -97,7 +218,7 @@ class SearchViewModelTest {
     @Test
     fun sinRedNoHayPersonasNiListas() = runTest(main.dispatcher) {
         api.searchResult = SearchResult(people = listOf(Person("u2", "Ana")))
-        val vm = SearchViewModel(api, FakeConnectivity(false), RoomOfflineLibrary(db))
+        val vm = vm(FakeConnectivity(false))
         vm.setQuery("cancion")
         advanceUntilIdle()
         assertTrue(vm.state.value.result.people.isEmpty())
@@ -109,7 +230,7 @@ class SearchViewModelTest {
     fun nuncaBuscaConElTextoEnBlanco() = runTest(main.dispatcher) {
         val offline = FakeOffline()
         val net = FakeConnectivity(true)
-        val vm = SearchViewModel(api, net, offline)
+        val vm = vm(net, offline)
         vm.setQuery("   ")
         advanceUntilIdle()
         net.online.value = false

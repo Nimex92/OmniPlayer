@@ -34,6 +34,7 @@ import java.io.File
 import dev.nimex.omniplayer.data.OmniDatabase
 import dev.nimex.omniplayer.data.wipe
 import dev.nimex.omniplayer.downloads.DownloadSettings
+import dev.nimex.omniplayer.ui.search.SearchSettings
 import dev.nimex.omniplayer.downloads.Downloader
 import dev.nimex.omniplayer.downloads.Downloads
 import dev.nimex.omniplayer.downloads.OmniWorkerFactory
@@ -71,6 +72,9 @@ private val Context.deviceDataStore by preferencesDataStore(
 
 /** Ajustes de descarga: archivo propio, no son datos de la cuenta. */
 private val Context.downloadSettingsDataStore by preferencesDataStore(name = "download_settings")
+
+/** Ajustes del buscador: archivo propio. */
+private val Context.searchSettingsDataStore by preferencesDataStore(name = "search_settings")
 
 /** Creación manual de dependencias (sin Hilt). */
 class AppGraph(context: Context, private val tokenCipher: TokenCipher = KeystoreTokenCipher()) {
@@ -160,6 +164,7 @@ class AppGraph(context: Context, private val tokenCipher: TokenCipher = Keystore
 
     val workManager: WorkManager by lazy { WorkManager.getInstance(appContext) }
 
+    val searchSettings: SearchSettings by lazy { SearchSettings(appContext.searchSettingsDataStore) }
     val downloadSettings: DownloadSettings by lazy { DownloadSettings(appContext.downloadSettingsDataStore) }
 
     /** Colecciones para escuchar sin conexión y sus archivos en `<filesDir>/music/`. */

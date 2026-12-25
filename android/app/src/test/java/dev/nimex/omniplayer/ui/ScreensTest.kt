@@ -245,6 +245,11 @@ class ScreensTest {
                 externalDownloads, api, { attached }, { admin }, messages, scope,
             ),
             libraryChanged = kotlinx.coroutines.flow.MutableSharedFlow(),
+            searchSettings = dev.nimex.omniplayer.ui.search.SearchSettings(
+                androidx.datastore.preferences.core.PreferenceDataStoreFactory.create(scope = scope) {
+                    File(context.cacheDir, "busqueda-${System.nanoTime()}.preferences_pb")
+                },
+            ),
         )
     }
 
@@ -447,6 +452,21 @@ class ScreensTest {
         compose.onNodeWithText("Ruta del Cantábrico").assertExists()
         compose.onNodeWithText("de Ana").assertExists()
         shot("buscar-personas")
+    }
+
+    @Test
+    fun buscarEnsenaLasPastillasSoloConRed() {
+        library.tracks.forEach { coverFile(it.id) }
+        compose.setContent { OmniTheme { OmniShell(deps(), userName = "Lucía Prieto") } }
+        waitFor("Tu mix del día")
+        compose.onNodeWithText("Buscar").performClick()
+        waitFor("Fuera de tu biblioteca")
+        compose.onNodeWithText("Todo").assertExists()
+        compose.onNodeWithText("Tu biblioteca").assertExists()
+        compose.runOnUiThread { net.online.value = false }
+        org.robolectric.shadows.ShadowLooper.idleMainLooper(500, java.util.concurrent.TimeUnit.MILLISECONDS)
+        compose.waitUntil(5_000) { compose.onAllNodes(hasText("Fuera de tu biblioteca")).fetchSemanticsNodes().isEmpty() }
+        compose.onAllNodes(hasText("Todo")).assertCountEquals(0)
     }
 
     /** Suena en el PC («Chrome en Linux») y este móvil («Xiaomi 14T») hace de mando. */

@@ -16,6 +16,7 @@ import dev.nimex.omniplayer.downloads.DownloadControls
 import dev.nimex.omniplayer.likes.Likes
 import dev.nimex.omniplayer.playback.Connectivity
 import dev.nimex.omniplayer.playlists.Playlists
+import dev.nimex.omniplayer.ui.search.SearchSettings
 
 /** Lo que las pantallas necesitan, pasado desde la raíz (sin Hilt). */
 class UiDeps(
@@ -59,6 +60,8 @@ class UiDeps(
     val externalPlay: ExternalPlay,
     /** Avisa cuando la biblioteca cambia: lo que dependa de ella se vuelve a pedir. */
     val libraryChanged: SharedFlow<Unit>,
+    /** Ámbito elegido en el buscador. */
+    val searchSettings: SearchSettings,
 )
 
 /** La cuenta con la sesión iniciada: id, nombre, correo, servidor (sin «https://») y versión de la foto. */

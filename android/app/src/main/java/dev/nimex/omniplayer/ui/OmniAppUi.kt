@@ -172,6 +172,7 @@ fun OmniRoot(graph: AppGraph, player: PlayerConnection, user: User) {
             externalDownloads = graph.externalDownloads,
             externalPlay = graph.externalPlay,
             libraryChanged = graph.libraryChanged,
+            searchSettings = graph.searchSettings,
         )
         deps to AttachedPlayer(controls, playOne, preview)
     }
