@@ -2,7 +2,6 @@ package dev.nimex.omniplayer.discover
 
 import dev.nimex.omniplayer.api.ExternalTrack
 import dev.nimex.omniplayer.api.LibraryApi
-import dev.nimex.omniplayer.api.Track
 import dev.nimex.omniplayer.ui.Messages
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -10,13 +9,13 @@ import kotlinx.coroutines.launch
 
 /**
  * El ▶ de una canción de fuera: la de tu biblioteca si ya la tienes; si no, descargarla (administradores) o su
- * fragmento de 30 s. [play] debe volver al hilo principal antes de tocar el reproductor.
+ * fragmento de 30 s. Pieza de toda la app: el fragmento y el «poner a sonar» son los de la actividad abierta
+ * ([attached]).
  */
 class ExternalPlay(
-    private val preview: PreviewPlayer,
     private val downloads: ExternalDownloads,
     private val api: LibraryApi,
-    private val play: (List<Track>) -> Unit,
+    private val attached: () -> AttachedPlayer?,
     private val isAdmin: () -> Boolean,
     private val messages: Messages,
     private val scope: CoroutineScope,
@@ -25,10 +24,11 @@ class ExternalPlay(
         val trackId = t.trackId
         when {
             trackId != null -> {
-                preview.stop()
+                attached()?.preview?.stop()
                 scope.launch {
                     try {
-                        play(listOf(api.track(trackId)))
+                        val track = api.track(trackId)
+                        attached()?.play?.invoke(listOf(track))
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: Exception) {
@@ -37,10 +37,10 @@ class ExternalPlay(
                 }
             }
             isAdmin() -> {
-                preview.stop()
+                attached()?.preview?.stop()
                 downloads.start(t)
             }
-            else -> preview.toggle(t.deezerId)
+            else -> attached()?.preview?.toggle(t.deezerId)
         }
     }
 }

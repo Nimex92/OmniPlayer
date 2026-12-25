@@ -27,9 +27,10 @@ class ExternalPlayTest {
 
     private fun TestScope.externalPlay(admin: Boolean): Pair<ExternalPlay, PreviewPlayer> {
         val preview = PreviewPlayer(audio, player, { "https://s/p/$it" }, messages, backgroundScope)
-        val downloads = ExternalDownloads(api, player, { played += it }, messages, this, {}, pollMs = 700)
+        val attached = AttachedPlayer(player, { played += it }, preview)
+        val downloads = ExternalDownloads(api, { attached }, messages, this, {}, pollMs = 700)
         runCurrent()
-        return ExternalPlay(preview, downloads, api, { played += it }, { admin }, messages, this) to preview
+        return ExternalPlay(downloads, api, { attached }, { admin }, messages, this) to preview
     }
 
     @Test

@@ -220,10 +220,10 @@ class ScreensTest {
         controls: PlayerControls = player,
     ): UiDeps {
         val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Unconfined)
-        val playOne: (List<dev.nimex.omniplayer.api.Track>) -> Unit = { controls.playQueue(it, 0, false) }
         val preview = dev.nimex.omniplayer.discover.PreviewPlayer(FakeClipAudio(), controls, { null }, messages, scope)
+        val attached = dev.nimex.omniplayer.discover.AttachedPlayer(controls, { controls.playQueue(it, 0, false) }, preview)
         val externalDownloads =
-            dev.nimex.omniplayer.discover.ExternalDownloads(api, controls, playOne, messages, scope, {})
+            dev.nimex.omniplayer.discover.ExternalDownloads(api, { attached }, messages, scope, {})
         return UiDeps(
             api = api, connectivity = connectivity, offline = offline, downloads = downloads, likes = likes,
             playlists = dev.nimex.omniplayer.playlists.Playlists(api, downloads, messages),
@@ -238,7 +238,7 @@ class ScreensTest {
             preview = preview,
             externalDownloads = externalDownloads,
             externalPlay = dev.nimex.omniplayer.discover.ExternalPlay(
-                preview, externalDownloads, api, playOne, { false }, messages, scope,
+                externalDownloads, api, { attached }, { false }, messages, scope,
             ),
             libraryChanged = kotlinx.coroutines.flow.MutableSharedFlow(),
         )

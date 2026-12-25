@@ -3,6 +3,7 @@ package dev.nimex.omniplayer.discover
 import dev.nimex.omniplayer.api.DownloadJob
 import dev.nimex.omniplayer.api.ExternalTrack
 import dev.nimex.omniplayer.api.Track
+import dev.nimex.omniplayer.ui.FakeClipAudio
 import dev.nimex.omniplayer.ui.FakeLibraryApi
 import dev.nimex.omniplayer.ui.FakePlayerControls
 import dev.nimex.omniplayer.ui.Messages
@@ -32,8 +33,16 @@ class ExternalDownloadsTest {
     private fun job(status: String, trackId: String? = null, error: String? = null, progress: Double? = null) =
         DownloadJob("j1", 7, "T", "Artista externo", status, progress, error, trackId)
 
-    private fun TestScope.downloads() =
-        ExternalDownloads(api, player, { played += it }, messages, this, { changed++ }, pollMs = 700)
+    private var attached: AttachedPlayer? = null
+
+    private fun TestScope.attach(controls: FakePlayerControls = player) = AttachedPlayer(
+        controls, { played += it }, PreviewPlayer(FakeClipAudio(), controls, { null }, messages, backgroundScope),
+    ).also { attached = it }
+
+    private fun TestScope.downloads(): ExternalDownloads {
+        if (attached == null) attach()
+        return ExternalDownloads(api, { attached }, messages, this, { changed++ }, pollMs = 700)
+    }
 
     @Test
     fun laQueAcabaSuena() = runTest {
@@ -133,5 +142,84 @@ class ExternalDownloadsTest {
         assertEquals("Descargando… 0 %", describe(job("downloading")))
         assertEquals("Guardando en tu biblioteca…", describe(job("tagging")))
         assertEquals("", describe(job("done")))
+    }
+
+    @Test
+    fun aVolverATocarUnaEnCursoNoPasaASerLaUltima() = runTest {
+        api.jobs += job("downloading")
+        api.jobs += job("done", trackId = "t9")
+        val d = downloads()
+        d.start(t(7))
+        d.start(ExternalTrack(8, "U", "Artista externo", "Disco externo"))
+        runCurrent()
+        d.start(t(7))
+        advanceUntilIdle()
+        assertEquals(1, played.size)
+        assertEquals(1, api.calls.count { it == "startDownload:7" })
+        // La 7 acaba primero (se pidió antes) y no suena: la última pedida es la 8.
+        assertEquals("“T” ya está en tu biblioteca", messages.flow.first())
+    }
+
+    @Test
+    fun sinActividadAbiertaAlAcabarSoloAvisa() = runTest {
+        api.jobs += job("downloading")
+        api.jobs += job("done", trackId = "t9")
+        val d = downloads()
+        d.start(t(7))
+        runCurrent()
+        attached = null
+        advanceUntilIdle()
+        assertTrue(played.isEmpty())
+        assertEquals("“T” ya está en tu biblioteca", messages.flow.first())
+        assertEquals(1, changed)
+    }
+
+    @Test
+    fun conOtraActividadComparaLaCancionDeAhora() = runTest {
+        player.state.value = NowPlaying(trackOf("t2"), isPlaying = true)
+        api.jobs += job("downloading")
+        api.jobs += job("done", trackId = "t9")
+        val d = downloads()
+        d.start(t(7))
+        runCurrent()
+        // Se gira el móvil: mandos nuevos, la misma canción sonando.
+        val other = FakePlayerControls().apply { state.value = NowPlaying(trackOf("t2"), isPlaying = true) }
+        attach(other)
+        advanceUntilIdle()
+        assertEquals(listOf(listOf(trackOf("t9"))), played)
+    }
+
+    @Test
+    fun conOtraActividadYOtraCancionNoSuena() = runTest {
+        api.jobs += job("downloading")
+        api.jobs += job("done", trackId = "t9")
+        val d = downloads()
+        d.start(t(7))
+        runCurrent()
+        val other = FakePlayerControls().apply { state.value = NowPlaying(trackOf("t5"), isPlaying = true) }
+        attach(other)
+        advanceUntilIdle()
+        assertTrue(played.isEmpty())
+        assertEquals("“T” ya está en tu biblioteca", messages.flow.first())
+    }
+
+    @Test
+    fun resetCortaLasDescargasEnCurso() = runTest {
+        api.jobs += job("downloading")
+        api.jobs += job("done", trackId = "t9")
+        val d = downloads()
+        d.start(t(7))
+        runCurrent()
+        assertEquals(1, d.jobs.value.size)
+        d.reset()
+        assertTrue(d.jobs.value.isEmpty())
+        advanceUntilIdle()
+        assertTrue(played.isEmpty())
+        assertEquals(0, changed)
+        assertTrue(api.calls.none { it.startsWith("downloadJob") })
+        // Se puede volver a pedir.
+        d.start(t(7))
+        advanceUntilIdle()
+        assertEquals(2, api.calls.count { it == "startDownload:7" })
     }
 }

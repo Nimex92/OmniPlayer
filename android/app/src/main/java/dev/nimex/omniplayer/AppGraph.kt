@@ -8,8 +8,11 @@ import coil3.ImageLoader
 import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import coil3.request.crossfade
 import dev.nimex.omniplayer.data.OfflineLibrary
+import dev.nimex.omniplayer.discover.AttachedPlayerHolder
 import dev.nimex.omniplayer.discover.ClipAudio
 import dev.nimex.omniplayer.discover.ExoClipAudio
+import dev.nimex.omniplayer.discover.ExternalDownloads
+import dev.nimex.omniplayer.discover.ExternalPlay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import dev.nimex.omniplayer.data.RoomOfflineLibrary
 import dev.nimex.omniplayer.likes.Likes
@@ -90,6 +93,7 @@ class AppGraph(context: Context, private val tokenCipher: TokenCipher = Keystore
         { playbackSync.reset() },
         { likes.reset() },
         { playlists.reset() },
+        { externalDownloads.reset() },
         { restoredFor = null },
         { downloads.removeAll() },
         { db.wipe() },
@@ -231,6 +235,26 @@ class AppGraph(context: Context, private val tokenCipher: TokenCipher = Keystore
     /** Audio de los fragmentos de 30 s: un ExoPlayer aparte, con el Bearer solo hacia nuestro servidor. Dura lo que la app. */
     val previewAudio: ClipAudio by lazy {
         ExoClipAudio(appContext, bearerClient(httpClient, { session.server() }, { session.token() }))
+    }
+
+    /** La actividad abierta (mandos, «poner a sonar» y fragmentos), para las piezas de toda la app. */
+    val attachedPlayer = AttachedPlayerHolder()
+
+    /** Descargas de fuera (administradores): siguen aunque se cambie de pantalla o se gire el móvil. */
+    val externalDownloads: ExternalDownloads by lazy {
+        ExternalDownloads(api, { attachedPlayer.current }, messages, appScope, { libraryChanged.tryEmit(Unit) })
+    }
+
+    /** El ▶ de una canción de fuera. */
+    val externalPlay: ExternalPlay by lazy {
+        ExternalPlay(
+            downloads = externalDownloads,
+            api = api,
+            attached = { attachedPlayer.current },
+            isAdmin = { (session.state.value as? SessionState.LoggedIn)?.user?.role == "admin" },
+            messages = messages,
+            scope = appScope,
+        )
     }
 
     /** Mis listas y sus acciones (crear, añadir, quitar, ordenar, renombrar, borrar). */

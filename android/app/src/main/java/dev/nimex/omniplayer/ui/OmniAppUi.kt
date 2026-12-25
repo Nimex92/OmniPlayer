@@ -30,8 +30,7 @@ import androidx.navigation.compose.rememberNavController
 import dev.nimex.omniplayer.AppGraph
 import dev.nimex.omniplayer.api.Track
 import dev.nimex.omniplayer.api.User
-import dev.nimex.omniplayer.discover.ExternalDownloads
-import dev.nimex.omniplayer.discover.ExternalPlay
+import dev.nimex.omniplayer.discover.AttachedPlayer
 import dev.nimex.omniplayer.discover.PreviewPlayer
 import dev.nimex.omniplayer.session.SessionState
 import dev.nimex.omniplayer.ui.components.OmniIcons
@@ -90,7 +89,7 @@ fun OmniRoot(graph: AppGraph, player: PlayerConnection, user: User) {
     // mandos para `player` y para `play`: tocar un disco en el móvil cambia lo que suena en el PC.
     val controlsScope = rememberCoroutineScope()
     val controls = remember(graph, player) { RemoteAwareControls(player, graph.devices, controlsScope) }
-    val deps = remember(graph, player) {
+    val (deps, attached) = remember(graph, player) {
         val play = playAction(
             controls, graph.messages,
             online = { graph.connectivity.online.value },
@@ -115,24 +114,7 @@ fun OmniRoot(graph: AppGraph, player: PlayerConnection, user: User) {
             messages = graph.messages,
             scope = CoroutineScope(controlsScope.coroutineContext + Dispatchers.Main.immediate),
         )
-        val externalDownloads = ExternalDownloads(
-            api = graph.api,
-            player = controls,
-            play = playOne,
-            messages = graph.messages,
-            scope = graph.appScope,
-            onLibraryChanged = { graph.libraryChanged.tryEmit(Unit) },
-        )
-        val externalPlay = ExternalPlay(
-            preview = preview,
-            downloads = externalDownloads,
-            api = graph.api,
-            play = playOne,
-            isAdmin = { account.value?.isAdmin == true },
-            messages = graph.messages,
-            scope = graph.appScope,
-        )
-        UiDeps(
+        val deps = UiDeps(
             api = graph.api,
             connectivity = graph.connectivity,
             offline = graph.offline,
@@ -187,13 +169,21 @@ fun OmniRoot(graph: AppGraph, player: PlayerConnection, user: User) {
             },
             devices = graph.devices,
             preview = preview,
-            externalDownloads = externalDownloads,
-            externalPlay = externalPlay,
+            externalDownloads = graph.externalDownloads,
+            externalPlay = graph.externalPlay,
             libraryChanged = graph.libraryChanged,
         )
+        deps to AttachedPlayer(controls, playOne, preview)
     }
-    // Al cerrar sesión (o cerrar la actividad) no sigue sonando el fragmento.
-    DisposableEffect(graph) { onDispose { graph.previewAudio.stop() } }
+    // Las descargas y el ▶ de fuera (de toda la app) usan los mandos de esta actividad mientras esté abierta. Al
+    // cerrar sesión (o cerrar la actividad) no sigue sonando el fragmento.
+    DisposableEffect(attached) {
+        graph.attachedPlayer.attach(attached)
+        onDispose {
+            graph.attachedPlayer.detach(attached)
+            graph.previewAudio.stop()
+        }
+    }
 
     OmniShell(deps, user.name)
 }
