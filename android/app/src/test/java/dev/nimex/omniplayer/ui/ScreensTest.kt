@@ -208,9 +208,10 @@ class ScreensTest {
         controls: PlayerControls = player,
     ) = UiDeps(
         api = api, connectivity = connectivity, offline = offline, downloads = downloads, likes = likes,
+        playlists = dev.nimex.omniplayer.playlists.Playlists(library, downloads, messages),
         messages = messages, player = controls, coverUrl = ::coverFile,
         play = { tracks, start, shuffle, _ -> controls.playQueue(tracks, start, shuffle) },
-        likeToggle = { _, _ -> }, appScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Unconfined),
+        likeToggle = { _, _ -> }, radio = {}, appScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Unconfined),
         logout = { loggedOut += Unit },
         account = MutableStateFlow(Account("u1", "Lucía Prieto", "lucia@example.com", "musica.example")),
         avatarUrl = { _, _ -> null },

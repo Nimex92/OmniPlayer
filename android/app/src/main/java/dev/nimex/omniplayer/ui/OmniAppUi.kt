@@ -28,6 +28,7 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import dev.nimex.omniplayer.AppGraph
 import dev.nimex.omniplayer.api.User
+import dev.nimex.omniplayer.playlists.Playlists
 import dev.nimex.omniplayer.session.SessionState
 import dev.nimex.omniplayer.ui.components.OmniIcons
 import dev.nimex.omniplayer.ui.login.serverLabel
@@ -84,12 +85,19 @@ fun OmniRoot(graph: AppGraph, player: PlayerConnection, user: User) {
     val controlsScope = rememberCoroutineScope()
     val controls = remember(graph, player) { RemoteAwareControls(player, graph.devices, controlsScope) }
     val deps = remember(graph, player) {
+        val play = playAction(
+            controls, graph.messages,
+            online = { graph.connectivity.online.value },
+            done = { doneNow.value },
+            beforeLocalPlay = { askNotificationsOnce(context) { notifications.launch(it) } },
+        )
         UiDeps(
             api = graph.api,
             connectivity = graph.connectivity,
             offline = graph.offline,
             downloads = graph.downloads,
             likes = graph.likes,
+            playlists = graph.playlists,
             messages = graph.messages,
             player = controls,
             coverUrl = { id ->
@@ -99,13 +107,21 @@ fun OmniRoot(graph: AppGraph, player: PlayerConnection, user: User) {
                     null
                 }
             },
-            play = playAction(
-                controls, graph.messages,
-                online = { graph.connectivity.online.value },
-                done = { doneNow.value },
-                beforeLocalPlay = { askNotificationsOnce(context) { notifications.launch(it) } },
-            ),
+            play = play,
             likeToggle = { id, liked -> graph.appScope.launch { graph.likes.set(id, liked) } },
+            radio = { t ->
+                graph.appScope.launch {
+                    val tracks = try {
+                        graph.api.radio(t.id)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        graph.messages.show(Playlists.NETWORK_FAILURE)
+                        return@launch
+                    }
+                    if (tracks.isNotEmpty()) play(tracks, 0, false, true)
+                }
+            },
             appScope = graph.appScope,
             logout = { graph.appScope.launch { graph.session.logout() } },
             account = account,

@@ -11,6 +11,7 @@ import dev.nimex.omniplayer.devices.RemoteLink
 import dev.nimex.omniplayer.downloads.DownloadControls
 import dev.nimex.omniplayer.likes.Likes
 import dev.nimex.omniplayer.playback.Connectivity
+import dev.nimex.omniplayer.playlists.Playlists
 
 /** Lo que las pantallas necesitan, pasado desde la raíz (sin Hilt). */
 class UiDeps(
@@ -19,6 +20,7 @@ class UiDeps(
     val offline: OfflineLibrary,
     val downloads: DownloadControls,
     val likes: Likes,
+    val playlists: Playlists,
     val messages: Messages,
     val player: PlayerControls,
     /** URL de la portada de una canción (null si aún no hay servidor). */
@@ -27,6 +29,8 @@ class UiDeps(
     val play: (tracks: List<Track>, start: Int, shuffle: Boolean, tapped: Boolean) -> Unit,
     /** ♥ fuera de una pantalla con `ViewModel` propio (búsqueda, reproductor). */
     val likeToggle: (trackId: String, liked: Boolean) -> Unit,
+    /** Pone a sonar la radio de una canción. */
+    val radio: (Track) -> Unit,
     /** Trabajo que sigue aunque se cierre la pantalla (♥). */
     val appScope: CoroutineScope,
     /** Cierra la sesión (borra las descargas). */

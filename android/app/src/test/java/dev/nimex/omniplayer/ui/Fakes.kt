@@ -64,8 +64,12 @@ class FakeLibraryApi : LibraryApi {
     /** Llamadas (por su nombre, sin los argumentos) que fallan aunque el resto funcione. */
     val failingOn = mutableSetOf<String>()
 
+    /** Si no es null, toda llamada lanza esto (p. ej. un `ApiException` del servidor). */
+    var failure: Exception? = null
+
     private fun hit(name: String) {
         calls += name
+        failure?.let { throw it }
         if (failing || name.substringBefore(':') in failingOn) throw IOException("Sin red")
     }
 

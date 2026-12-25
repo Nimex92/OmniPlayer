@@ -10,6 +10,7 @@ import coil3.request.crossfade
 import dev.nimex.omniplayer.data.OfflineLibrary
 import dev.nimex.omniplayer.data.RoomOfflineLibrary
 import dev.nimex.omniplayer.likes.Likes
+import dev.nimex.omniplayer.playlists.Playlists
 import dev.nimex.omniplayer.playback.bearerClient
 import dev.nimex.omniplayer.playback.launchSyncWhenOnline
 import dev.nimex.omniplayer.session.SessionState
@@ -85,6 +86,7 @@ class AppGraph(context: Context, private val tokenCipher: TokenCipher = Keystore
         { playReporter.reset() },
         { playbackSync.reset() },
         { likes.reset() },
+        { playlists.reset() },
         { restoredFor = null },
         { downloads.removeAll() },
         { db.wipe() },
@@ -219,6 +221,9 @@ class AppGraph(context: Context, private val tokenCipher: TokenCipher = Keystore
 
     /** Avisos cortos para el usuario. */
     val messages = Messages()
+
+    /** Mis listas y sus acciones (crear, añadir, quitar, ordenar, renombrar, borrar). */
+    val playlists: Playlists by lazy { Playlists(api, downloads, messages) }
 
     /** Portadas con Coil: el mismo cliente HTTP, con el Bearer solo hacia nuestro servidor. */
     val imageLoader: ImageLoader by lazy {
