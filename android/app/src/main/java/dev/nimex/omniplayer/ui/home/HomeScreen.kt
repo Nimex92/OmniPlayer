@@ -1,6 +1,24 @@
 package dev.nimex.omniplayer.ui.home
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import dev.nimex.omniplayer.ui.components.ExternalImage
+import dev.nimex.omniplayer.ui.components.MosaicCover
+import dev.nimex.omniplayer.ui.components.QuickAccessPill
+import dev.nimex.omniplayer.ui.components.SectionTitle
+import dev.nimex.omniplayer.ui.theme.OmniGradient
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.size
@@ -43,15 +61,18 @@ fun HomeScreen(
     greeting: String,
     onOpenAlbum: (String) -> Unit,
     onOpenArtist: (String) -> Unit,
+    onOpenMix: () -> Unit,
+    onOpenTop: () -> Unit,
+    onOpenExternal: (Long) -> Unit,
     onOpenDownloaded: (String) -> Unit,
     onOpenDownloads: () -> Unit,
     onOpenProfile: () -> Unit,
 ) {
     val deps = LocalDeps.current
-    val vm: HomeViewModel = viewModel { HomeViewModel(deps.api, deps.connectivity, deps.offline) }
+    val vm: HomeViewModel = viewModel { HomeViewModel(deps.api, deps.connectivity, deps.offline, deps.libraryChanged) }
     val s by vm.state.collectAsStateWithLifecycle()
 
-    LazyColumn(Modifier.fillMaxSize()) {
+    LazyColumn(Modifier.fillMaxSize().testTag("inicio")) {
         item(key = "top") {
             Row(
                 Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 12.dp),
@@ -86,31 +107,97 @@ fun HomeScreen(
             }
         }
         if (s.offline) item(key = "offline") { OfflineBanner() }
-        if (s.loading && s.mix.isEmpty() && s.recent.isEmpty()) item(key = "loading") { Loading() }
+        if (s.loading && s.mix.isEmpty() && s.quick.isEmpty()) item(key = "loading") { Loading() }
         s.error?.let { item(key = "error") { ErrorBox(it, onRetry = vm::load) } }
 
-        shelf(
-            "Tu mix",
-            s.mix,
-            action = {
-                GradientPlayButton(
-                    onClick = { deps.play(s.mix, 0, false, false) },
-                    label = "Reproducir Tu mix",
-                    size = 44.dp,
-                )
-            },
-        ) { i, t ->
-            CoverCard(t.title, t.artist, t.id.takeIf { t.hasCover }, onClick = { deps.play(s.mix, i, false, true) })
+        if (s.quick.isNotEmpty()) {
+            item(key = "quick") {
+                Column(
+                    Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    for (pair in s.quick.chunked(2)) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            for (a in pair) {
+                                QuickAccessPill(a.title, a.coverTrackId, { onOpenAlbum(a.id) }, Modifier.weight(1f))
+                            }
+                            if (pair.size == 1) Spacer(Modifier.weight(1f))
+                        }
+                    }
+                }
+            }
         }
-        shelf("Escuchado hace poco", s.recent) { _, a ->
-            CoverCard(a.title, a.artist, a.coverTrackId, onClick = { onOpenAlbum(a.id) })
+        if (s.mix.isNotEmpty() || s.top.isNotEmpty()) {
+            item(key = "shelf-para-ti") {
+                Column {
+                    SectionTitle("Hecho para ti")
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = 16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    ) {
+                        if (s.mix.isNotEmpty()) {
+                            item(key = "mix") {
+                                ForYouCard(
+                                    "Tu mix del día", mainArtists(s.mix), onOpenMix, "Reproducir Tu mix del día",
+                                    onPlay = { deps.play(s.mix, 0, false, false) },
+                                ) {
+                                    MosaicCover(
+                                        s.mix.filter { it.hasCover }.distinctBy { it.albumId }.take(4).map { it.id },
+                                        Modifier.fillMaxSize(),
+                                    )
+                                }
+                            }
+                        }
+                        if (s.top.isNotEmpty()) {
+                            item(key = "top") {
+                                ForYouCard(
+                                    "Tus más escuchadas", "Lo que más has escuchado este mes", onOpenTop,
+                                    "Reproducir Tus más escuchadas",
+                                    onPlay = { deps.play(s.top, 0, false, false) },
+                                ) {
+                                    Box(
+                                        Modifier.fillMaxSize().background(OmniGradient),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Icon(OmniIcons.Speaker, null, tint = OmniColors.Fog, modifier = Modifier.size(56.dp))
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
         }
         for (b in s.because) {
             shelf("Porque escuchas ${b.artist.name}", b.artists) { _, a ->
                 ArtistCard(a.name, a.coverTrackId, onClick = { onOpenArtist(a.id) })
             }
         }
+        shelf("Descubre fuera de tu biblioteca", s.discover) { _, a ->
+            Column(
+                Modifier.width(120.dp).clip(RoundedCornerShape(10.dp)).clickable { onOpenExternal(a.deezerId) },
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                ExternalImage(deps.externalPictureUrl(a.deezerId), Modifier.fillMaxWidth().aspectRatio(1f), CircleShape)
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    a.name, color = OmniColors.Fog, style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.Center,
+                )
+                Text("Artista", color = OmniColors.Haze, style = MaterialTheme.typography.bodySmall)
+            }
+        }
         shelf("Redescubre", s.rediscover) { _, a ->
+            CoverCard(a.title, a.artist, a.coverTrackId, onClick = { onOpenAlbum(a.id) })
+        }
+        shelf("Añadidos hace poco", s.added) { _, a ->
+            CoverCard(a.title, a.artist, a.coverTrackId, onClick = { onOpenAlbum(a.id) })
+        }
+        shelf("Tus artistas", s.artists) { _, a ->
+            ArtistCard(a.name, a.coverTrackId, onClick = { onOpenArtist(a.id) })
+        }
+        shelf("Álbumes", s.albums) { _, a ->
             CoverCard(a.title, a.artist, a.coverTrackId, onClick = { onOpenAlbum(a.id) })
         }
         shelf("Descargado", s.downloaded) { _, c ->
@@ -120,5 +207,35 @@ fun HomeScreen(
             item(key = "nada") { ErrorBox("Aún no has descargado nada.") }
         }
         item(key = "fin") { androidx.compose.foundation.layout.Spacer(Modifier.padding(12.dp)) }
+    }
+}
+
+/** Tarjeta de «Hecho para ti»: portada con su ▶ encima, título y subtítulo; tocarla abre su página. */
+@Composable
+private fun ForYouCard(
+    title: String,
+    subtitle: String,
+    onOpen: () -> Unit,
+    playLabel: String,
+    onPlay: () -> Unit,
+    cover: @Composable () -> Unit,
+) {
+    Column(Modifier.width(160.dp).clip(RoundedCornerShape(10.dp)).clickable(onClick = onOpen)) {
+        Box(Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(10.dp))) {
+            cover()
+            GradientPlayButton(
+                onClick = onPlay, label = playLabel, size = 44.dp,
+                modifier = Modifier.align(Alignment.BottomEnd).padding(8.dp),
+            )
+        }
+        Spacer(Modifier.height(8.dp))
+        Text(
+            title, color = OmniColors.Fog, style = MaterialTheme.typography.bodyMedium,
+            fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis,
+        )
+        Text(
+            subtitle, color = OmniColors.Haze, style = MaterialTheme.typography.bodySmall,
+            maxLines = 2, overflow = TextOverflow.Ellipsis,
+        )
     }
 }

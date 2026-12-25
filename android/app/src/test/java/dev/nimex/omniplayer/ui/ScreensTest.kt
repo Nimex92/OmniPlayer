@@ -8,6 +8,7 @@ import android.graphics.Paint
 import android.graphics.Shader
 import android.net.Uri
 import androidx.activity.ComponentActivity
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
@@ -64,6 +65,7 @@ import dev.nimex.omniplayer.ui.theme.OmniTheme
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Assert.assertNull
 import org.junit.Before
 import org.junit.Rule
@@ -148,7 +150,7 @@ private class SampleLibrary : LibraryApi {
         listOf(TopArtist("ar1", "Marea Alta", "t1", 12), TopArtist("ar3", "Clara Bruma", "t7", 7))
     override suspend fun topTracks(range: String, limit: Int?): List<Track> = byId("t1", "t7", "t9")
     override suspend fun track(id: String): Track = tracks.first { it.id == id }
-    override suspend fun discover(): List<DiscoverArtist> = emptyList()
+    override suspend fun discover(): List<DiscoverArtist> = listOf(DiscoverArtist(42, "Artista externo", listOf("Marea Alta")))
     override suspend fun externalArtist(deezerId: Long): Pair<ExternalArtist, List<ExternalTrack>> = throw IOException("no usada")
     override suspend fun externalSearch(q: String): List<ExternalTrack> = emptyList()
     override suspend fun startDownload(deezerTrackId: Long): DownloadJob = throw IOException("no usada")
@@ -270,12 +272,12 @@ class ScreensTest {
         offline.collectionsFlow.value = listOf(DownloadedCollection("likes", "Tus me gusta", "t7"))
         compose.setContent { OmniTheme { OmniShell(deps(), userName = "Lucía Prieto") } }
 
-        waitFor("Tu mix")
+        waitFor("Tu mix del día")
         compose.onNodeWithText(", Lucía Prieto", substring = true).assertExists()
-        waitFor("Escuchado hace poco")
+        waitFor("Hecho para ti")
         shot("inicio")
 
-        compose.onNodeWithText("Luz de invierno").performClick()
+        compose.onAllNodesWithText("Luz de invierno")[0].performClick()
         waitFor("Primera luz")
         compose.onNodeWithText("Descargar").performClick()
         assertEquals("album:al1", downloads.marks.single().first)
@@ -296,7 +298,7 @@ class ScreensTest {
 
         compose.onNodeWithContentDescription("Cerrar el reproductor").performClick()
         compose.onNodeWithContentDescription("Atrás").performClick()
-        waitFor("Tu mix")
+        waitFor("Tu mix del día")
         downloads.summary.value = DownloadSummary(done = 5, total = 6, bytes = 47_500_000, failed = 0)
         offline.collectionsFlow.value = listOf(
             DownloadedCollection("album:al1", "Luz de invierno", "t1"),
@@ -328,16 +330,49 @@ class ScreensTest {
     }
 
     @Test
+    fun inicioMuestraLasSeccionesEnOrden() {
+        compose.setContent { OmniTheme { OmniShell(deps(), userName = "Lucía Prieto") } }
+        waitFor("Descubre fuera de tu biblioteca")
+        val esperado = listOf(
+            "Hecho para ti", "Porque escuchas Marea Alta", "Descubre fuera de tu biblioteca", "Redescubre",
+            "Añadidos hace poco", "Tus artistas", "Álbumes", "Descargado",
+        )
+        offline.collectionsFlow.value = listOf(DownloadedCollection("likes", "Tus me gusta", "t7"))
+        compose.onNodeWithText("Tu mix del día").assertExists()
+        compose.onNodeWithText("Tus más escuchadas").assertExists()
+        compose.onNodeWithText("Lo que más has escuchado este mes").assertExists()
+        val lista = compose.onNodeWithTag("inicio")
+        var antes = -1f
+        for (t in esperado) {
+            lista.performScrollToNode(hasText(t))
+            compose.onNodeWithText(t).assertExists()
+            val v = lista.fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange].value()
+            assertTrue("«$t» no puede ir antes que el anterior ($v < $antes)", v >= antes)
+            antes = v
+        }
+    }
+
+    @Test
+    fun sinConexionElInicioSoloEnseñaLoDescargado() {
+        offline.collectionsFlow.value = listOf(DownloadedCollection("likes", "Tus me gusta", "t7"))
+        compose.setContent { OmniTheme { OmniShell(deps(connectivity = FakeConnectivity(false)), userName = "Lucía Prieto") } }
+        waitFor("Descargado")
+        for (t in listOf("Hecho para ti", "Descubre fuera de tu biblioteca", "Añadidos hace poco", "Tus artistas", "Álbumes")) {
+            compose.onAllNodes(hasText(t)).assertCountEquals(0)
+        }
+    }
+
+    @Test
     fun inicioTieneElAtajoAlPerfil() {
         compose.setContent { OmniTheme { OmniShell(deps(), userName = "Lucía Prieto") } }
-        waitFor("Tu mix")
+        waitFor("Tu mix del día")
         compose.onNodeWithContentDescription("Tu perfil").assertExists()
     }
 
     @Test
     fun perfil() {
         compose.setContent { OmniTheme { OmniShell(deps(), userName = "Lucía Prieto") } }
-        waitFor("Tu mix")
+        waitFor("Tu mix del día")
         compose.onNodeWithContentDescription("Tu perfil").performClick()
         waitFor("Solo lo ves tú")
         compose.onNodeWithText("Perfil").assertExists()
@@ -372,7 +407,7 @@ class ScreensTest {
     fun bibliotecaTieneCrearListaSoloConRed() {
         val red = FakeConnectivity(true)
         compose.setContent { OmniTheme { OmniShell(deps(connectivity = red), userName = "Lucía Prieto") } }
-        waitFor("Tu mix")
+        waitFor("Tu mix del día")
         compose.onNodeWithText("Biblioteca").performClick()
         waitFor("Tus me gusta")
         compose.onNodeWithContentDescription("Crear lista").assertExists()
@@ -386,7 +421,7 @@ class ScreensTest {
     fun listaAjena() {
         library.tracks.forEach { coverFile(it.id) }
         compose.setContent { OmniTheme { OmniShell(deps(), userName = "Lucía Prieto") } }
-        waitFor("Tu mix")
+        waitFor("Tu mix del día")
         compose.onNodeWithText("Biblioteca").performClick()
         waitFor("Lista · de Ana")
         compose.onNodeWithText("Ruta del Cantábrico").performClick()
@@ -400,7 +435,7 @@ class ScreensTest {
     fun buscarPersonasYListas() {
         library.tracks.forEach { coverFile(it.id) }
         compose.setContent { OmniTheme { OmniShell(deps(), userName = "Lucía Prieto") } }
-        waitFor("Tu mix")
+        waitFor("Tu mix del día")
         compose.onNodeWithText("Buscar").performClick()
         compose.onNode(androidx.compose.ui.test.hasSetTextAction()).performTextInput("ana")
         // La búsqueda espera 300 ms de pausa al escribir: se adelanta el reloj del hilo principal.
@@ -436,14 +471,14 @@ class ScreensTest {
             .assertExists()
 
         // Poner un disco siendo mando lo manda al PC, no suena aquí.
-        waitFor("Escuchado hace poco")
-        compose.onNodeWithText("Luz de invierno").performClick()
+        waitFor("Hecho para ti")
+        compose.onAllNodesWithText("Luz de invierno")[0].performClick()
         waitFor("Primera luz")
         compose.onNodeWithContentDescription("Reproducir Luz de invierno").performClick()
         assertEquals(Command.PlayQueue(listOf("t1", "t2", "t3", "t4"), 0, false), link.sent.last())
         assertNull(player.played)
         compose.onNodeWithContentDescription("Atrás").performClick()
-        waitFor("Tu mix")
+        waitFor("Tu mix del día")
 
         compose.onNodeWithContentDescription("Dispositivos").performClick()
         waitFor("Este dispositivo")
@@ -496,7 +531,7 @@ class ScreensTest {
         val link = FakeRemoteLink(DevicesState(status = LinkStatus.OFF))
         val controls = RemoteAwareControls(player, link, kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Unconfined))
         compose.setContent { OmniTheme { OmniShell(deps(devices = link, controls = controls), userName = "Lucía Prieto") } }
-        waitFor("Tu mix")
+        waitFor("Tu mix del día")
         compose.onNodeWithTag("minirreproductor").assertExists()
         compose.onAllNodes(hasContentDescription("Dispositivos")).assertCountEquals(0)
         compose.onAllNodes(hasText("Escuchando en", substring = true)).assertCountEquals(0)

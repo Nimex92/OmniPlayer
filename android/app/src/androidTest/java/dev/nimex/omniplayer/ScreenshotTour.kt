@@ -66,8 +66,8 @@ class ScreenshotTour {
     @Test
     fun capturas() {
         compose.logIn(url)
-        compose.waitForText("Tu mix")
-        compose.waitForText("Escuchado hace poco")
+        compose.waitForText("Tu mix del día")
+        compose.waitForText("Hecho para ti")
         shot("inicio")
 
         compose.onNodeWithText("Luz de invierno").performClick()
@@ -84,7 +84,7 @@ class ScreenshotTour {
 
         compose.onNodeWithContentDescription("Cerrar el reproductor").performClick()
         compose.onNodeWithContentDescription("Atrás").performClick()
-        compose.waitForText("Tu mix")
+        compose.waitForText("Tu mix del día")
         compose.onNodeWithContentDescription("Descargas y ajustes").performClick()
         compose.waitForText("Descargar también con datos")
         shot("descargas")

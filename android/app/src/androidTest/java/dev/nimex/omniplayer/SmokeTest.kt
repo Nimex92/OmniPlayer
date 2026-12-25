@@ -44,7 +44,7 @@ class SmokeTest {
     @Test
     fun entrarAbrirUnAlbumYReproducir() {
         compose.logIn(url)
-        compose.waitForText("Tu mix")
+        compose.waitForText("Tu mix del día")
         compose.waitForText("Luz de invierno")
         compose.onNodeWithText("Luz de invierno").performClick()
 

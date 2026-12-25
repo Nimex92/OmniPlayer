@@ -1,12 +1,16 @@
 package dev.nimex.omniplayer.ui.components
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -15,6 +19,7 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -112,5 +117,43 @@ fun ArtistCard(
             maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center,
         )
         Text(subtitle, color = OmniColors.Haze, style = MaterialTheme.typography.bodySmall)
+    }
+}
+
+/** Pastilla de acceso rápido: portada pequeña y título (2 líneas como mucho). */
+@Composable
+fun QuickAccessPill(title: String, coverTrackId: String?, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    Row(
+        modifier
+            .height(56.dp)
+            .clip(RoundedCornerShape(8.dp))
+            .background(OmniColors.Plum3)
+            .clickable(onClick = onClick),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Cover(coverTrackId, Modifier.size(56.dp), RectangleShape)
+        Text(
+            title, color = OmniColors.Fog, style = MaterialTheme.typography.bodyMedium,
+            fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f).padding(horizontal = 10.dp),
+        )
+    }
+}
+
+/** Portada en mosaico 2×2 con las 4 primeras si hay 4; si no, la primera sola. */
+@Composable
+fun MosaicCover(trackIds: List<String>, modifier: Modifier = Modifier) {
+    if (trackIds.size >= 4) {
+        Column(modifier.clip(RoundedCornerShape(10.dp))) {
+            for (row in 0..1) {
+                Row(Modifier.weight(1f).fillMaxWidth()) {
+                    for (col in 0..1) {
+                        Cover(trackIds[row * 2 + col], Modifier.weight(1f).fillMaxHeight(), RectangleShape)
+                    }
+                }
+            }
+        }
+    } else {
+        Cover(trackIds.firstOrNull(), modifier, RoundedCornerShape(10.dp))
     }
 }
