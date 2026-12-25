@@ -91,8 +91,13 @@ class FakeLibraryApi : LibraryApi {
     override suspend fun unlike(trackId: String) = hit("unlike:$trackId")
     override suspend fun playlists(): List<Playlist> { hit("playlists"); return myLists }
     override suspend fun playlist(id: String): PlaylistDetail {
-        hit("playlist:$id"); return playlistDetail ?: throw IOException("no")
+        hit("playlist:$id")
+        val d = playlistDetail ?: throw IOException("no")
+        playlistGate?.await()
+        return d
     }
+    /** Si no es null, `playlist` lee el estado y espera a que se complete antes de responder. */
+    var playlistGate: kotlinx.coroutines.CompletableDeferred<Unit>? = null
     override suspend fun albums(offset: Int, limit: Int, sort: String): List<Album> {
         hit("albums"); return listOf(sampleAlbum("al1"))
     }

@@ -259,4 +259,67 @@ class PlaylistViewModelTest {
         assertEquals("ar1", vm.state.value.artistId)
         assertFalse(vm.state.value.editable)
     }
+
+    @Test
+    fun unaRespuestaEnVueloNoPisaUnArrastreNuevo() {
+        api.playlistDetail = detail3()
+        val vm = editVm()
+        val gate = CompletableDeferred<Unit>()
+        api.reorderGates += gate
+        vm.moveBy(0, 1)            // 2,1,3: en vuelo
+        vm.move(0, 2)              // arrastre nuevo, sin soltar: 1,3,2
+        gate.complete(Unit)
+        assertEquals(listOf(1L, 3L, 2L), ids(vm))
+        vm.commitOrder()
+        assertEquals("reorderPlaylist:pl1:1,3,2", api.calls.last { it.startsWith("reorderPlaylist") })
+        assertEquals(ids(vm), api.playlistDetail!!.entries.map { it.id })
+    }
+
+    @Test
+    fun dosOrdenesSeMandanDeUnaEnUnaYElServidorQuedaComoLaPantalla() {
+        api.playlistDetail = detail3()
+        val vm = editVm()
+        val gate = CompletableDeferred<Unit>()
+        api.reorderGates += gate
+        vm.moveBy(0, 1)            // 2,1,3: en vuelo
+        vm.moveBy(2, -1)           // 2,3,1: espera su turno
+        assertEquals(listOf("reorderPlaylist:pl1:2,1,3"), api.calls.filter { it.startsWith("reorderPlaylist") })
+        gate.complete(Unit)
+        assertEquals(
+            listOf("reorderPlaylist:pl1:2,1,3", "reorderPlaylist:pl1:2,3,1"),
+            api.calls.filter { it.startsWith("reorderPlaylist") },
+        )
+        assertEquals(listOf(2L, 3L, 1L), api.playlistDetail!!.entries.map { it.id })
+        assertEquals(listOf(2L, 3L, 1L), ids(vm))
+    }
+
+    @Test
+    fun laRecargaTrasUnFalloNoPisaUnOrdenMasNuevo() {
+        api.playlistDetail = detail3()
+        val vm = editVm()
+        api.failingOn += "reorderPlaylist"
+        val gate = CompletableDeferred<Unit>()
+        api.playlistGate = gate
+        vm.moveBy(0, 2)            // falla; la recarga lee 1,2,3 y espera
+        api.failingOn -= "reorderPlaylist"
+        vm.moveBy(2, -1)           // 2,1,3 (desde 2,3,1): se manda y llega
+        assertEquals(listOf(2L, 1L, 3L), api.playlistDetail!!.entries.map { it.id })
+        gate.complete(Unit)        // la lectura vieja llega tarde
+        assertEquals(listOf(2L, 1L, 3L), ids(vm))
+    }
+
+    @Test
+    fun siLaRecargaTambienFallaNoQuedaEditableUnOrdenRechazado() {
+        api.playlistDetail = detail3()
+        val offline = FakeOffline().also { it.tracksFlow.value = listOf(track("t1"), track("t2"), track("t3")) }
+        val vm = CollectionViewModel(
+            CollectionKind.PLAYLIST, "pl1", api, net, offline, downloads, likes, messages,
+            myId = "u1", playlists = playlists,
+        )
+        api.failingOn += "reorderPlaylist"
+        api.failingOn += "playlist"
+        vm.moveBy(0, 2)
+        assertTrue(vm.state.value.entries.isEmpty())
+        assertFalse(vm.state.value.editable)
+    }
 }

@@ -63,9 +63,11 @@ data class CollectionState(
     /** Artista del álbum (null fuera de los álbumes). */
     val artistId: String? = null,
     val isPlaylist: Boolean = false,
+    /** Lo que se ve viene de lo descargado, no del servidor. */
+    val cached: Boolean = false,
 ) {
     /** Solo una lista tuya y con red se puede reordenar, vaciar, renombrar o borrar. */
-    val editable: Boolean get() = isPlaylist && mine && !offline && error == null
+    val editable: Boolean get() = isPlaylist && mine && !offline && !cached && error == null
 }
 
 /** Álbum, lista o «Tus me gusta»: cabecera, canciones, descarga y ♥. Sin red, lo descargado de la colección. */
@@ -109,7 +111,12 @@ class CollectionViewModel(
     private var editVersion = 0
 
     /** Orden (por entrada) que tiene el servidor, o el último que se le ha mandado. */
-    private var sentOrder: List<Long> = emptyList()
+    private var sentOrder: List<Long>? = emptyList()
+
+    /** Hay movimientos sin soltar: lo que llegue del servidor no toca el orden de la pantalla. */
+    private var dragging = false
+    private val queue = ArrayDeque<Edit>()
+    private var running = false
 
     val downloadedIds: StateFlow<Set<String>> =
         offline.doneIds.stateIn(viewModelScope, SharingStarted.Eagerly, emptySet())
@@ -133,11 +140,20 @@ class CollectionViewModel(
     fun load() {
         viewModelScope.launch {
             val online = connectivity.online.value
+            val version = editVersion
             _state.update { it.copy(loading = true, error = null, offline = !online) }
             val loaded = if (online) attempt { fetch() } else null
             if (loaded != null) {
+                // Si hubo ediciones mientras se leía, la lectura puede ser vieja: no se aplica.
+                if (version != editVersion || running || queue.isNotEmpty()) {
+                    _state.update { it.copy(loading = false) }
+                    return@launch
+                }
                 sentOrder = loaded.entries.map { it.id }
-                _state.update { loaded.copy(loading = false, download = it.download, label = it.label) }
+                _state.update {
+                    val base = loaded.copy(loading = false, download = it.download, label = it.label)
+                    if (dragging) base.copy(entries = it.entries, tracks = it.tracks) else base
+                }
                 return@launch
             }
             // Sin red (o el servidor no responde): lo descargado de esta colección.
@@ -153,6 +169,9 @@ class CollectionViewModel(
                     subtitle = countLabel(tracks.size),
                     coverTrackId = it.coverTrackId ?: tracks.firstOrNull { t -> t.hasCover }?.id,
                     tracks = tracks,
+                    // Lo que había en pantalla (quizá un orden que el servidor rechazó) ya no vale.
+                    entries = emptyList(),
+                    cached = true,
                     isPlaylist = kind == CollectionKind.PLAYLIST,
                     // Sin red no se sabe el id del dueño: solo se muestra su nombre.
                     owner = ownerName?.let { n -> PlaylistOwner("", n) },
@@ -210,6 +229,7 @@ class CollectionViewModel(
     fun move(from: Int, to: Int) {
         _state.update { s ->
             if (from !in s.entries.indices || to !in s.entries.indices || from == to) return@update s
+            dragging = true
             val next = s.entries.toMutableList().apply { add(to, removeAt(from)) }
             s.copy(entries = next, tracks = next.map { it.track })
         }
@@ -217,15 +237,12 @@ class CollectionViewModel(
 
     /** Al soltar: manda el orden actual si es distinto del que tiene el servidor. */
     fun commitOrder() {
+        if (!dragging) return
+        dragging = false
         val ids = _state.value.entries.map { it.id }
         if (ids == sentOrder) return
         sentOrder = ids
-        val version = ++editVersion
-        viewModelScope.launch {
-            val detail = playlists?.reorder(id!!, ids)
-            if (version != editVersion) return@launch
-            if (detail == null) load() else applyDetail(detail)
-        }
+        enqueue(Edit(reorder = true) { playlists?.reorder(id!!, ids) })
     }
 
     /** «Subir» (-1) y «Bajar» (+1): mover y mandar de una vez. */
@@ -239,12 +256,46 @@ class CollectionViewModel(
         if (before.none { it.id == entryId }) return
         val next = before.filter { it.id != entryId }
         _state.update { it.copy(entries = next, tracks = next.map { e -> e.track }) }
-        sentOrder = next.map { it.id }
-        val version = ++editVersion
+        sentOrder = sentOrder?.filter { it != entryId }
+        enqueue(Edit(reorder = false) { playlists?.removeEntry(id!!, entryId) })
+    }
+
+    private class Edit(val reorder: Boolean, val send: suspend () -> PlaylistDetail?)
+
+    /**
+     * Las ediciones van de una en una: si llega otra mientras una está en vuelo, espera su turno
+     * (y una orden nueva sustituye a otra orden que aún no se ha mandado). Así el servidor acaba
+     * con lo último que se mandó.
+     */
+    private fun enqueue(edit: Edit) {
+        editVersion++
+        if (edit.reorder && queue.lastOrNull()?.reorder == true) queue.removeLast()
+        queue.addLast(edit)
+        if (!running) pump()
+    }
+
+    private fun pump() {
+        running = true
         viewModelScope.launch {
-            val detail = playlists?.removeEntry(id!!, entryId)
-            if (version != editVersion) return@launch
-            if (detail == null) load() else applyDetail(detail)
+            var last: PlaylistDetail? = null
+            var failed = false
+            try {
+                while (queue.isNotEmpty()) {
+                    val detail = queue.removeFirst().send()
+                    if (detail == null) { failed = true; break }
+                    last = detail
+                }
+            } finally {
+                if (failed) queue.clear()
+                running = false
+            }
+            if (failed) {
+                // El servidor no tiene lo que se ve: vuelve a leerlo (Playlists ya ha avisado).
+                sentOrder = null
+                load()
+            } else if (last != null && !dragging) {
+                applyDetail(last)
+            }
         }
     }
 
