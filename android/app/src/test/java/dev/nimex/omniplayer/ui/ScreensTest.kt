@@ -9,6 +9,7 @@ import android.graphics.Shader
 import android.net.Uri
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextClearance
@@ -508,5 +509,100 @@ class ScreensTest {
         }
         waitFor("Entrar")
         shot("login")
+    }
+
+    private fun listaDe(owner: PlaylistOwner?): FakeLibraryApi = FakeLibraryApi().apply {
+        playlistDetail = PlaylistDetail(
+            "pl1", "Para correr", 3, 540_000, listOf("t1"), 1, 1,
+            entries = listOf("t1", "t2", "t3").mapIndexed { i, id -> PlaylistEntry(i + 1L, track(id), 1) },
+            owner = owner,
+        )
+    }
+
+    private fun abrirLista(api: FakeLibraryApi, connectivity: dev.nimex.omniplayer.playback.Connectivity = net, onBack: () -> Unit = {}) {
+        compose.setContent {
+            OmniTheme {
+                androidx.compose.runtime.CompositionLocalProvider(LocalDeps provides deps(api, connectivity)) {
+                    dev.nimex.omniplayer.ui.playlist.PlaylistScreen("pl1", onBack, {}, {}, {})
+                }
+            }
+        }
+    }
+
+    @Test
+    fun listaMiaTieneAsasYMenuDeCabecera() {
+        abrirLista(listaDe(null))
+        waitFor("Canción t1")
+        compose.onNodeWithContentDescription("Mover Canción t1").assertExists()
+        compose.onNodeWithContentDescription("Mover Canción t3").assertExists()
+        compose.onNodeWithContentDescription("Más opciones de la lista").performClick()
+        compose.onNodeWithText("Cambiar nombre").assertExists()
+        compose.onNodeWithText("Borrar lista").assertExists()
+    }
+
+    @Test
+    fun listaMiaOfreceSubirBajarYQuitarEnCadaFila() {
+        val api = listaDe(null)
+        abrirLista(api)
+        waitFor("Canción t1")
+        compose.onNodeWithContentDescription("Más opciones de Canción t1").performClick()
+        compose.onNodeWithText("Subir").assertIsNotEnabled()
+        compose.onNodeWithText("Bajar").performClick()
+        compose.waitUntil(5_000) { api.calls.any { it.startsWith("reorderPlaylist:") } }
+        assertEquals("reorderPlaylist:pl1:2,1,3", api.calls.last { it.startsWith("reorderPlaylist:") })
+        compose.onNodeWithContentDescription("Más opciones de Canción t3").performClick()
+        compose.onNodeWithText("Bajar").assertIsNotEnabled()
+        compose.onNodeWithText("Quitar de esta lista").performClick()
+        compose.waitUntil(5_000) { api.calls.any { it.startsWith("removeFromPlaylist:") } }
+        assertEquals("removeFromPlaylist:pl1:3", api.calls.last { it.startsWith("removeFromPlaylist:") })
+    }
+
+    @Test
+    fun listaAjenaNoTieneAsas() {
+        abrirLista(listaDe(PlaylistOwner("u2", "Ana")))
+        waitFor("Canción t1")
+        compose.onAllNodes(hasContentDescription("Mover Canción t1")).assertCountEquals(0)
+        compose.onAllNodes(hasContentDescription("Más opciones de la lista")).assertCountEquals(0)
+    }
+
+    @Test
+    fun sinRedNoTieneAsas() {
+        val api = listaDe(null)
+        abrirLista(api, FakeConnectivity(false))
+        compose.waitUntil(5_000) { compose.onAllNodes(hasText("Sin conexión", substring = true)).fetchSemanticsNodes().isNotEmpty() }
+        compose.onAllNodes(hasContentDescription("Mover Canción t1")).assertCountEquals(0)
+        compose.onAllNodes(hasContentDescription("Más opciones de la lista")).assertCountEquals(0)
+    }
+
+    @Test
+    fun borrarListaPideConfirmacionYVuelveAtras() {
+        val api = listaDe(null)
+        var atras = 0
+        abrirLista(api, onBack = { atras++ })
+        waitFor("Canción t1")
+        compose.onNodeWithContentDescription("Más opciones de la lista").performClick()
+        compose.onNodeWithText("Borrar lista").performClick()
+        compose.onNodeWithText("Se borrará «Para correr». Las canciones siguen en tu biblioteca.").assertExists()
+        assertEquals(emptyList<String>(), api.calls.filter { it.startsWith("deletePlaylist") })
+        compose.onNodeWithText("Borrar").performClick()
+        compose.waitUntil(5_000) { atras == 1 }
+        assertEquals(listOf("deletePlaylist:pl1"), api.calls.filter { it.startsWith("deletePlaylist") })
+    }
+
+    @Test
+    fun albumTieneAnadirAUnaListaEIrAlArtista() {
+        val api = FakeLibraryApi()
+        compose.setContent {
+            OmniTheme {
+                androidx.compose.runtime.CompositionLocalProvider(LocalDeps provides deps(api)) {
+                    dev.nimex.omniplayer.ui.album.AlbumScreen("al1", {}, {})
+                }
+            }
+        }
+        waitFor("Canción t1")
+        compose.onNodeWithContentDescription("Más opciones del álbum").performClick()
+        compose.onNodeWithText("Ir al artista").assertExists()
+        compose.onNodeWithText("Añadir a una lista").performClick()
+        waitFor("Nueva lista")
     }
 }

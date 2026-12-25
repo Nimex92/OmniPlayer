@@ -33,6 +33,7 @@ import dev.nimex.omniplayer.ui.theme.OmniColors
 /**
  * Una canción de una lista: portada (o número), título, artista, ♥ y el menú «⋯».
  * El menú empieza por «Añadir a lista» si [addToPlaylist] y sigue con [options]; sin ninguna, no hay «⋯».
+ * Con [dragHandle], el asa para reordenar va a la derecha del «⋯».
  */
 @Composable
 fun TrackRow(
@@ -46,6 +47,8 @@ fun TrackRow(
     addToPlaylist: Boolean,
     modifier: Modifier = Modifier,
     number: Int? = null,
+    /** Asa para arrastrar (listas editables): se pinta a la derecha del «⋯». */
+    dragHandle: (@Composable () -> Unit)? = null,
 ) {
     var menu by remember { mutableStateOf(false) }
     var sheet by remember { mutableStateOf(false) }
@@ -130,6 +133,7 @@ fun TrackRow(
                 }
             }
         }
+        dragHandle?.invoke()
     }
     if (sheet) AddToPlaylistSheet(listOf(track), onDismiss = { sheet = false })
 }

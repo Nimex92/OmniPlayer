@@ -90,6 +90,7 @@ dependencies {
     implementation(libs.androidx.lifecycle.viewmodel.compose)
     implementation(libs.androidx.lifecycle.runtime.compose)
     implementation(libs.coil.compose)
+    implementation(libs.reorderable)
     implementation(libs.coil.network.okhttp)
 
     implementation(libs.androidx.room.runtime)

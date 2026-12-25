@@ -15,6 +15,21 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.Icon
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.semantics
+import dev.nimex.omniplayer.api.Track
+import dev.nimex.omniplayer.ui.components.AddToPlaylistSheet
+import dev.nimex.omniplayer.ui.components.MenuOption
+import dev.nimex.omniplayer.ui.components.NameDialog
+import dev.nimex.omniplayer.ui.components.OmniIcons
+import sh.calvin.reorderable.ReorderableItem
+import sh.calvin.reorderable.rememberReorderableLazyListState
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -61,11 +76,57 @@ fun CollectionScreen(
     val online by deps.connectivity.online.collectAsStateWithLifecycle()
     var confirmRemove by rememberSaveable { mutableStateOf(false) }
     var confirmPublic by rememberSaveable { mutableStateOf(false) }
+    var renaming by rememberSaveable { mutableStateOf(false) }
+    var confirmDelete by rememberSaveable { mutableStateOf(false) }
+    var addingAlbum by rememberSaveable { mutableStateOf(false) }
     val isPlaylist = kind == CollectionKind.PLAYLIST
     val theirs = isPlaylist && !s.mine
 
+    val listState = rememberLazyListState()
+    // Los índices de Reorderable son de la LazyColumn (con las cabeceras delante): se pasan a índices de entrada por su clave.
+    val reorder = rememberReorderableLazyListState(listState) { from, to ->
+        val entries = vm.state.value.entries
+        val a = entries.indexOfFirst { it.id == from.key }
+        val b = entries.indexOfFirst { it.id == to.key }
+        if (a >= 0 && b >= 0) vm.move(a, b)
+    }
+
+    val headerOptions: List<MenuOption> = when {
+        s.editable -> listOf(
+            MenuOption("Cambiar nombre", OmniIcons.Edit) { renaming = true },
+            MenuOption("Borrar lista", OmniIcons.Delete, danger = true) { confirmDelete = true },
+        )
+        kind == CollectionKind.ALBUM && !s.offline && !s.cached -> buildList {
+            if (s.tracks.isNotEmpty()) add(MenuOption("Añadir a una lista", OmniIcons.PlaylistAdd) { addingAlbum = true })
+            s.artistId?.let { a -> add(MenuOption("Ir al artista", OmniIcons.Artist) { onOpenArtist(a) }) }
+        }
+        else -> emptyList()
+    }
+
+    @Composable
+    fun Line(i: Int, t: Track, modifier: Modifier = Modifier, editOptions: List<MenuOption> = emptyList(), handle: (@Composable () -> Unit)? = null) {
+        TrackRow(
+            track = t,
+            liked = t.id in liked,
+            downloaded = t.id in done,
+            current = now.track?.id == t.id,
+            onClick = { deps.play(s.tracks, i, false, true) },
+            onLike = { vm.toggleLike(t) },
+            options = trackOptions(
+                t, online, t.id in done, deps.radio,
+                onOpenAlbum = onOpenAlbum.takeIf { kind != CollectionKind.ALBUM },
+                onOpenArtist = onOpenArtist,
+                onDownload = vm::downloadTrack,
+            ) + editOptions,
+            addToPlaylist = online,
+            number = if (kind == CollectionKind.ALBUM) t.trackNo ?: (i + 1) else null,
+            modifier = modifier,
+            dragHandle = handle,
+        )
+    }
+
     Box(Modifier.fillMaxSize()) {
-        LazyColumn(Modifier.fillMaxSize()) {
+        LazyColumn(Modifier.fillMaxSize(), state = listState) {
             item(key = "atras") { BackBar(onBack) }
             item(key = "cabecera") {
                 CollectionHeader(
@@ -84,6 +145,7 @@ fun CollectionScreen(
                             if (s.download.marked) confirmRemove = true else vm.toggleDownload()
                         })
                     }
+                    HeaderMenu(if (isPlaylist) "Más opciones de la lista" else "Más opciones del álbum", headerOptions)
                 }
             }
             // Sin red no se cambia nada en el servidor: ni interruptor ni «Guardar».
@@ -108,27 +170,64 @@ fun CollectionScreen(
             if (s.offline) item(key = "offline") { OfflineBanner() }
             if (s.loading) item(key = "cargando") { Loading() }
             s.error?.let { item(key = "error") { ErrorBox(it, onRetry = vm::load) } }
-            itemsIndexed(s.tracks, key = { i, t -> "$i-${t.id}" }) { i, t ->
-                TrackRow(
-                    track = t,
-                    liked = t.id in liked,
-                    downloaded = t.id in done,
-                    current = now.track?.id == t.id,
-                    onClick = { deps.play(s.tracks, i, false, true) },
-                    onLike = { vm.toggleLike(t) },
-                    options = trackOptions(
-                        t, online, t.id in done, deps.radio,
-                        onOpenAlbum = onOpenAlbum.takeIf { kind != CollectionKind.ALBUM },
-                        onOpenArtist = onOpenArtist,
-                        onDownload = vm::downloadTrack,
-                    ),
-                    addToPlaylist = online,
-                    number = if (kind == CollectionKind.ALBUM) t.trackNo ?: (i + 1) else null,
-                )
+            if (s.entries.isNotEmpty()) {
+                // Las filas de una lista se identifican por su entrada: una canción puede estar dos veces.
+                itemsIndexed(s.entries, key = { _, e -> e.id }) { i, e ->
+                    val last = i == s.entries.lastIndex
+                    ReorderableItem(reorder, key = e.id, enabled = s.editable) { dragging ->
+                        val bg = if (dragging) Modifier.background(OmniColors.Plum2) else Modifier
+                        if (!s.editable) {
+                            Line(i, e.track, bg)
+                        } else {
+                            Line(
+                                i, e.track,
+                                modifier = bg.semantics {
+                                    customActions = buildList {
+                                        if (i > 0) add(CustomAccessibilityAction("Subir") { vm.moveBy(i, -1); true })
+                                        if (!last) add(CustomAccessibilityAction("Bajar") { vm.moveBy(i, 1); true })
+                                    }
+                                },
+                                editOptions = listOf(
+                                    MenuOption("Subir", OmniIcons.ArrowUp, enabled = i > 0) { vm.moveBy(i, -1) },
+                                    MenuOption("Bajar", OmniIcons.ArrowDown, enabled = !last) { vm.moveBy(i, 1) },
+                                    MenuOption("Quitar de esta lista", OmniIcons.Delete, danger = true) { vm.removeEntry(e.id) },
+                                ),
+                                handle = {
+                                    // onDragStopped salta al soltar y al cancelar: siempre se manda el orden.
+                                    Box(
+                                        Modifier
+                                            .size(48.dp)
+                                            .draggableHandle(onDragStopped = { vm.commitOrder() })
+                                            .semantics { contentDescription = "Mover ${e.track.title}" },
+                                        contentAlignment = Alignment.Center,
+                                    ) { Icon(OmniIcons.DragHandle, contentDescription = null, tint = OmniColors.Haze) }
+                                },
+                            )
+                        }
+                    }
+                }
+            } else {
+                itemsIndexed(s.tracks, key = { i, t -> "$i-${t.id}" }) { i, t -> Line(i, t) }
             }
             item(key = "fin") { Spacer(Modifier.padding(16.dp)) }
         }
     }
+
+    if (renaming) {
+        NameDialog("Cambiar nombre", s.title, onSave = vm::rename, onDismiss = { renaming = false })
+    }
+
+    if (confirmDelete) {
+        ConfirmDialog(
+            title = "¿Borrar la lista?",
+            text = "Se borrará «${s.title}». Las canciones siguen en tu biblioteca.",
+            action = "Borrar",
+            onConfirm = { vm.delete(onBack) },
+            onDismiss = { confirmDelete = false },
+        )
+    }
+
+    if (addingAlbum) AddToPlaylistSheet(s.tracks, onDismiss = { addingAlbum = false })
 
     if (confirmPublic) {
         ConfirmDialog(
