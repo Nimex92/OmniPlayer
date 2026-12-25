@@ -66,7 +66,7 @@ class OmniApiTest {
     }
 
     @Test fun sinTokenNoLlevaAuthorization() = runTest {
-        enqueue("""{"tracks":[]}""")
+        enqueue("""{"tracks":[],"generatedFor":"2026-12-25"}""")
         api.mix()
         assertNull(server.takeRequest().getHeader("Authorization"))
     }
@@ -233,7 +233,7 @@ class OmniApiTest {
         }
         val a = OmniApi(server.url("/"), OkHttpClient.Builder().addInterceptor(interceptor).build(), { null },
             ioPool.asCoroutineDispatcher())
-        enqueue("""{"tracks":[]}""")
+        enqueue("""{"tracks":[],"generatedFor":"2026-12-25"}""")
         try {
             kotlinx.coroutines.runBlocking(callerPool.asCoroutineDispatcher()) { a.mix() }
             assertTrue(seen.get(), seen.get().startsWith("lectura-io"))
@@ -242,7 +242,7 @@ class OmniApiTest {
 
     @Test fun cancelarAntesDeLaRespuestaNoLanzaNiFuga() = runTest {
         server.enqueue(MockResponse().setBodyDelay(300, java.util.concurrent.TimeUnit.MILLISECONDS)
-            .setHeader("Content-Type", "application/json").setBody("""{"tracks":[]}"""))
+            .setHeader("Content-Type", "application/json").setBody("""{"tracks":[],"generatedFor":"2026-12-25"}"""))
         val job = launch(kotlinx.coroutines.Dispatchers.Default) { api.mix() }
         server.takeRequest()
         job.cancelAndJoin()
@@ -391,5 +391,76 @@ class OmniApiTest {
     @Test fun meLeeAvatarVersion() = runTest {
         enqueue("""{"user":{"id":"u","email":"a@b.c","name":"N","role":"user","avatarVersion":4}}""")
         assertEquals(4L, api.me().avatarVersion)
+    }
+
+    @Test fun mixLeeLaFechaDeGeneracion() = runTest {
+        enqueue("""{"tracks":[],"generatedFor":"2026-12-25"}""")
+        val m = api.mix()
+        assertEquals("2026-12-25", m.generatedFor)
+        assertEquals("/api/v1/me/mix", server.takeRequest().path)
+    }
+
+    @Test fun discoverLeeArtistasConSusMotivos() = runTest {
+        enqueue("""{"artists":[{"deezerId":42,"name":"Ana","because":["A","B"]},{"deezerId":43,"name":"Bea"}]}""")
+        val r = api.discover()
+        assertEquals(listOf(DiscoverArtist(42, "Ana", listOf("A", "B")), DiscoverArtist(43, "Bea")), r)
+        assertEquals("/api/v1/me/discover", server.takeRequest().path)
+    }
+
+    @Test fun externalArtistLeeArtistaYCanciones() = runTest {
+        enqueue(
+            """{"artist":{"deezerId":42,"name":"Ana","fans":9},"tracks":[{"deezerId":7,"title":"T","artist":"Ana","album":"Al","durationMs":1000,"trackId":"t1"}]}""",
+        )
+        val (a, ts) = api.externalArtist(42)
+        assertEquals(ExternalArtist(42, "Ana", 9), a)
+        assertEquals(listOf(ExternalTrack(7, "T", "Ana", "Al", 1000, "t1")), ts)
+        assertEquals("/api/v1/discover/artists/42", server.takeRequest().path)
+    }
+
+    @Test fun externalSearchPideLaBusqueda() = runTest {
+        enqueue("""{"tracks":[{"deezerId":7,"title":"T","artist":"Ana","album":"Al"}]}""")
+        val r = api.externalSearch("ab")
+        assertEquals(1, r.size)
+        assertNull(r[0].trackId)
+        assertEquals("/api/v1/discover/search?q=ab", server.takeRequest().path)
+    }
+
+    @Test fun startDownloadHaceUnPostConElIdDeDeezer() = runTest {
+        enqueue("""{"id":"j1","deezerTrackId":7,"title":"T","artist":"Ana","status":"queued"}""")
+        val j = api.startDownload(7)
+        assertEquals("j1", j.id)
+        assertFalse(j.finished)
+        val req = server.takeRequest()
+        assertEquals("POST", req.method)
+        assertEquals("/api/v1/downloads", req.path)
+        assertEquals("""{"deezerTrackId":7}""", req.body.readUtf8())
+    }
+
+    @Test fun downloadJobLeeElEstado() = runTest {
+        enqueue("""{"id":"j1","deezerTrackId":7,"title":"T","artist":"Ana","status":"done","progress":1.0,"trackId":"t9"}""")
+        val j = api.downloadJob("j1")
+        assertTrue(j.finished)
+        assertEquals("t9", j.trackId)
+        val req = server.takeRequest()
+        assertEquals("GET", req.method)
+        assertEquals("/api/v1/downloads/j1", req.path)
+    }
+
+    @Test fun trackPideLaCancion() = runTest {
+        enqueue("""{"id":"t1","title":"T","artist":"A","album":"Al","albumId":"al","artistId":"ar"}""")
+        assertEquals("t1", api.track("t1").id)
+        assertEquals("/api/v1/tracks/t1", server.takeRequest().path)
+    }
+
+    @Test fun topSinLimiteNoMandaLimit() = runTest {
+        enqueue("""{"tracks":[]}""")
+        api.topTracks(range = "all", limit = null)
+        assertEquals("/api/v1/me/top/tracks?range=all", server.takeRequest().path)
+    }
+
+    @Test fun topPorDefectoPide30dYDiez() = runTest {
+        enqueue("""{"artists":[]}""")
+        api.topArtists()
+        assertEquals("/api/v1/me/top/artists?range=30d&limit=10", server.takeRequest().path)
     }
 }

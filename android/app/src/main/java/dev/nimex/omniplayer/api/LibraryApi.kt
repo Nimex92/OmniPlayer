@@ -2,7 +2,7 @@ package dev.nimex.omniplayer.api
 
 /** Lo que las pantallas leen del servidor (y los «me gusta»). `OmniApi` lo implementa; las pruebas usan uno falso. */
 interface LibraryApi {
-    suspend fun mix(): List<Track>
+    suspend fun mix(): Mix
     suspend fun recentAlbums(): List<Album>
     suspend fun recommendations(): Recommendations
     suspend fun likedTracks(): List<Track>
@@ -33,6 +33,12 @@ interface LibraryApi {
     suspend fun updateName(name: String): MyProfile
     suspend fun uploadAvatar(bytes: ByteArray, mimeType: String): MyProfile
     suspend fun removeAvatar(): MyProfile
-    suspend fun topArtists(): List<TopArtist>
-    suspend fun topTracks(): List<Track>
+    suspend fun topArtists(range: String = "30d", limit: Int? = 10): List<TopArtist>
+    suspend fun topTracks(range: String = "30d", limit: Int? = 10): List<Track>
+    suspend fun track(id: String): Track
+    suspend fun discover(): List<DiscoverArtist>
+    suspend fun externalArtist(deezerId: Long): Pair<ExternalArtist, List<ExternalTrack>>
+    suspend fun externalSearch(q: String): List<ExternalTrack>
+    suspend fun startDownload(deezerTrackId: Long): DownloadJob
+    suspend fun downloadJob(id: String): DownloadJob
 }

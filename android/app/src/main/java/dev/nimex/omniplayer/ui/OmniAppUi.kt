@@ -73,10 +73,10 @@ fun OmniRoot(graph: AppGraph, player: PlayerConnection, user: User) {
     val server = remember(graph) { serverLabel(graph.session.server()?.toString().orEmpty()) }
     val account = remember(graph, server) {
         graph.session.state
-            .map { (it as? SessionState.LoggedIn)?.user?.let { u -> Account(u.id, u.name, u.email, server, u.avatarVersion) } }
+            .map { (it as? SessionState.LoggedIn)?.user?.let { u -> Account(u.id, u.name, u.email, server, u.avatarVersion, u.role) } }
             .stateIn(
                 graph.appScope, SharingStarted.Eagerly,
-                Account(user.id, user.name, user.email, server, user.avatarVersion),
+                Account(user.id, user.name, user.email, server, user.avatarVersion, user.role),
             )
     }
 
@@ -103,6 +103,20 @@ fun OmniRoot(graph: AppGraph, player: PlayerConnection, user: User) {
             coverUrl = { id ->
                 try {
                     graph.api.coverUrl(id).toString()
+                } catch (e: IOException) {
+                    null
+                }
+            },
+            externalPictureUrl = { id ->
+                try {
+                    graph.api.externalPictureUrl(id).toString()
+                } catch (e: IOException) {
+                    null
+                }
+            },
+            externalCoverUrl = { id ->
+                try {
+                    graph.api.externalCoverUrl(id).toString()
                 } catch (e: IOException) {
                     null
                 }

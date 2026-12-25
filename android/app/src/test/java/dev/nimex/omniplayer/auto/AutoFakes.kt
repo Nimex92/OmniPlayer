@@ -39,7 +39,7 @@ class AutoLibrary : Dispatcher() {
         body?.let { return json(it) }
         val url = request.requestUrl!!
         return when (url.encodedPath) {
-            "/api/v1/me/mix" -> onMix?.invoke().let { _ -> json("""{"tracks":${tracks(mix)}}""") }
+            "/api/v1/me/mix" -> onMix?.invoke().let { _ -> json("""{"tracks":${tracks(mix)},"generatedFor":"2026-12-25"}""") }
             "/api/v1/me/recent" -> json("""{"albums":[${albumJson("al2")}]}""")
             "/api/v1/me/likes/tracks" -> json("""{"tracks":${tracks(listOf("t3", "t1"))}}""")
             "/api/v1/me/playlists" -> json(

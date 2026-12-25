@@ -32,6 +32,11 @@ import coil3.request.allowHardware
 import dev.nimex.omniplayer.api.Album
 import dev.nimex.omniplayer.api.Artist
 import dev.nimex.omniplayer.api.BecauseYouListen
+import dev.nimex.omniplayer.api.DiscoverArtist
+import dev.nimex.omniplayer.api.DownloadJob
+import dev.nimex.omniplayer.api.ExternalArtist
+import dev.nimex.omniplayer.api.ExternalTrack
+import dev.nimex.omniplayer.api.Mix
 import dev.nimex.omniplayer.api.LibraryApi
 import dev.nimex.omniplayer.api.MyProfile
 import dev.nimex.omniplayer.api.Person
@@ -91,7 +96,7 @@ private class SampleLibrary : LibraryApi {
     private fun byId(vararg ids: String) = ids.map { id -> tracks.first { it.id == id } }
     private fun artistOf(id: String) = Artist(id, names.getValue(id), 1, 2, tracks.first { it.artistId == id }.id)
 
-    override suspend fun mix() = byId("t7", "t1", "t9", "t5", "t3", "t8")
+    override suspend fun mix() = Mix(byId("t7", "t1", "t9", "t5", "t3", "t8"), "2026-12-25")
     override suspend fun recentAlbums() = albums.take(2)
     override suspend fun recommendations() =
         Recommendations(listOf(BecauseYouListen(artistOf("ar1"), listOf(artistOf("ar3"), artistOf("ar4")))), albums.drop(2).reversed())
@@ -138,9 +143,15 @@ private class SampleLibrary : LibraryApi {
     override suspend fun updateName(name: String): MyProfile = MyProfile("u1", name, "ana@x.org", null, 0, 0)
     override suspend fun uploadAvatar(bytes: ByteArray, mimeType: String): MyProfile = myProfile()
     override suspend fun removeAvatar(): MyProfile = myProfile()
-    override suspend fun topArtists(): List<TopArtist> =
+    override suspend fun topArtists(range: String, limit: Int?): List<TopArtist> =
         listOf(TopArtist("ar1", "Marea Alta", "t1", 12), TopArtist("ar3", "Clara Bruma", "t7", 7))
-    override suspend fun topTracks(): List<Track> = byId("t1", "t7", "t9")
+    override suspend fun topTracks(range: String, limit: Int?): List<Track> = byId("t1", "t7", "t9")
+    override suspend fun track(id: String): Track = tracks.first { it.id == id }
+    override suspend fun discover(): List<DiscoverArtist> = emptyList()
+    override suspend fun externalArtist(deezerId: Long): Pair<ExternalArtist, List<ExternalTrack>> = throw IOException("no usada")
+    override suspend fun externalSearch(q: String): List<ExternalTrack> = emptyList()
+    override suspend fun startDownload(deezerTrackId: Long): DownloadJob = throw IOException("no usada")
+    override suspend fun downloadJob(id: String): DownloadJob = throw IOException("no usada")
 }
 
 /**
@@ -210,7 +221,7 @@ class ScreensTest {
     ) = UiDeps(
         api = api, connectivity = connectivity, offline = offline, downloads = downloads, likes = likes,
         playlists = dev.nimex.omniplayer.playlists.Playlists(api, downloads, messages),
-        messages = messages, player = controls, coverUrl = ::coverFile,
+        messages = messages, player = controls, coverUrl = ::coverFile, externalPictureUrl = { null }, externalCoverUrl = { null },
         play = { tracks, start, shuffle, _ -> controls.playQueue(tracks, start, shuffle) },
         likeToggle = { _, _ -> }, radio = {}, appScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Unconfined),
         logout = { loggedOut += Unit },
@@ -528,7 +539,7 @@ class ScreensTest {
     private fun listaDe(owner: PlaylistOwner?): FakeLibraryApi = FakeLibraryApi().apply {
         playlistDetail = PlaylistDetail(
             "pl1", "Para correr", 3, 540_000, listOf("t1"), 1, 1,
-            entries = listOf("t1", "t2", "t3").mapIndexed { i, id -> PlaylistEntry(i + 1L, track(id), 1) },
+            entries = listOf("t1", "t2", "t3").mapIndexed { i, id -> PlaylistEntry(i + 1L, dev.nimex.omniplayer.ui.trackOf(id), 1) },
             owner = owner,
         )
     }

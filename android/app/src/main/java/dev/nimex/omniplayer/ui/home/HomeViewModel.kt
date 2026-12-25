@@ -68,7 +68,7 @@ class HomeViewModel(
         loadJob?.cancel()
         loadJob = viewModelScope.launch {
             _state.update { it.copy(loading = true, error = null) }
-            val mix = async { attempt { api.mix() } }
+            val mix = async { attempt { api.mix().tracks } }
             val recent = async { attempt { api.recentAlbums() } }
             val recs = async { attempt { api.recommendations() } }
             val m = mix.await()

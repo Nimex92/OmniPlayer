@@ -25,6 +25,10 @@ class UiDeps(
     val player: PlayerControls,
     /** URL de la portada de una canción (null si aún no hay servidor). */
     val coverUrl: (String) -> String?,
+    /** URL de la foto de un artista de Deezer (null si aún no hay servidor). */
+    val externalPictureUrl: (Long) -> String?,
+    /** URL de la portada de una canción de Deezer (null si aún no hay servidor). */
+    val externalCoverUrl: (Long) -> String?,
     /** Pone una cola a sonar (sin red, solo lo descargado; avisa si no se puede). */
     val play: (tracks: List<Track>, start: Int, shuffle: Boolean, tapped: Boolean) -> Unit,
     /** ♥ fuera de una pantalla con `ViewModel` propio (búsqueda, reproductor). */
@@ -52,6 +56,9 @@ data class Account(
     val email: String,
     val server: String,
     val avatarVersion: Long? = null,
-)
+    val role: String = "user",
+) {
+    val isAdmin: Boolean get() = role == "admin"
+}
 
 val LocalDeps = staticCompositionLocalOf<UiDeps> { error("Falta UiDeps") }

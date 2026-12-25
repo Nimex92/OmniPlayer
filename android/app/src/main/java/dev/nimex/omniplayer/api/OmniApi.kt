@@ -62,6 +62,9 @@ class OmniApi(
     @Serializable private class ProfileEnv(val profile: MyProfile)
     @Serializable private class UserProfileEnv(val profile: UserProfile)
     @Serializable private class TopArtistsEnv(val artists: List<TopArtist>)
+    @Serializable private class DiscoverEnv(val artists: List<DiscoverArtist>)
+    @Serializable private class ExternalArtistEnv(val artist: ExternalArtist, val tracks: List<ExternalTrack>)
+    @Serializable private class ExternalTracksEnv(val tracks: List<ExternalTrack>)
     @Serializable private class UserEnv(val user: User)
     @Serializable private class LikesEnv(val trackIds: List<String> = emptyList())
     @Serializable private class AlbumEnv(val album: Album, val tracks: List<Track>)
@@ -80,7 +83,7 @@ class OmniApi(
     }
 
     suspend fun me(): User = get("auth/me", UserEnv.serializer()).user
-    override suspend fun mix(): List<Track> = get("me/mix", TracksEnv.serializer()).tracks
+    override suspend fun mix(): Mix = get("me/mix", Mix.serializer())
     override suspend fun recentAlbums(): List<Album> = get("me/recent", AlbumsEnv.serializer()).albums
     override suspend fun recommendations(): Recommendations = get("me/recommendations", Recommendations.serializer())
     override suspend fun likedTracks(): List<Track> = get("me/likes/tracks", TracksEnv.serializer()).tracks
@@ -111,7 +114,7 @@ class OmniApi(
     override suspend fun artist(id: String): Pair<Artist, List<Album>> =
         get("artists/$id", ArtistEnv.serializer()).let { it.artist to it.albums }
 
-    suspend fun track(id: String): Track = get("tracks/$id", Track.serializer())
+    override suspend fun track(id: String): Track = get("tracks/$id", Track.serializer())
     override suspend fun artistTop(id: String): List<Track> = get("artists/$id/top", TracksEnv.serializer()).tracks
     override suspend fun search(q: String): SearchResult = get("search", SearchResult.serializer(), query = mapOf("q" to q))
 
@@ -185,17 +188,27 @@ class OmniApi(
         return withContext(io) { decode(ProfileEnv.serializer(), text) }.profile
     }
 
-    override suspend fun topArtists(): List<TopArtist> = get(
-        "me/top/artists",
-        TopArtistsEnv.serializer(),
-        query = mapOf("range" to "30d", "limit" to "10"),
-    ).artists
+    override suspend fun topArtists(range: String, limit: Int?): List<TopArtist> =
+        get("me/top/artists", TopArtistsEnv.serializer(), query = topQuery(range, limit)).artists
 
-    override suspend fun topTracks(): List<Track> = get(
-        "me/top/tracks",
-        TracksEnv.serializer(),
-        query = mapOf("range" to "30d", "limit" to "10"),
-    ).tracks
+    override suspend fun topTracks(range: String, limit: Int?): List<Track> =
+        get("me/top/tracks", TracksEnv.serializer(), query = topQuery(range, limit)).tracks
+
+    private fun topQuery(range: String, limit: Int?): Map<String, String> =
+        if (limit == null) mapOf("range" to range) else mapOf("range" to range, "limit" to limit.toString())
+
+    override suspend fun discover(): List<DiscoverArtist> = get("me/discover", DiscoverEnv.serializer()).artists
+
+    override suspend fun externalArtist(deezerId: Long): Pair<ExternalArtist, List<ExternalTrack>> =
+        get("discover/artists/$deezerId", ExternalArtistEnv.serializer()).let { it.artist to it.tracks }
+
+    override suspend fun externalSearch(q: String): List<ExternalTrack> =
+        get("discover/search", ExternalTracksEnv.serializer(), query = mapOf("q" to q)).tracks
+
+    override suspend fun startDownload(deezerTrackId: Long): DownloadJob =
+        post("downloads", buildJsonObject { put("deezerTrackId", deezerTrackId) }, DownloadJob.serializer())
+
+    override suspend fun downloadJob(id: String): DownloadJob = get("downloads/$id", DownloadJob.serializer())
 
     suspend fun playback(): PlaybackState? = get("me/playback", PlaybackEnv.serializer()).playback
 
@@ -234,6 +247,10 @@ class OmniApi(
         url("tracks", trackId, "stream").newBuilder().addQueryParameter("quality", quality).build()
 
     fun coverUrl(trackId: String): HttpUrl = url("tracks", trackId, "cover")
+
+    fun externalPictureUrl(deezerId: Long): HttpUrl = url("discover", "artists", deezerId.toString(), "picture")
+
+    fun externalCoverUrl(deezerId: Long): HttpUrl = url("discover", "tracks", deezerId.toString(), "cover")
 
     fun avatarUrl(userId: String, version: Long): HttpUrl =
         url("users", userId, "avatar").newBuilder().addQueryParameter("v", version.toString()).build()

@@ -163,7 +163,7 @@ class BrowseTree(
         }
         parentId == HOME -> {
             requireOnline()
-            val mix = remote { api.mix() }
+            val mix = remote { api.mix().tracks }
             val recent = remote { api.recentAlbums() }
             songs(HOME, remember(HOME, mix, since)) + recent.map(::albumFolder)
         }
@@ -234,7 +234,7 @@ class BrowseTree(
     private suspend fun collectionTracks(id: String): List<Track>? = when {
         id == HOME -> {
             requireOnline()
-            remote { api.mix() }
+            remote { api.mix().tracks }
         }
         id == LIKES -> serverOrDownloaded(Downloads.LIKES) { api.likedTracks() }
         id.startsWith(PLAYLIST) ->

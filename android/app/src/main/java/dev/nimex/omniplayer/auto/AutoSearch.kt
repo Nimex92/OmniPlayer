@@ -40,7 +40,7 @@ class AutoSearch(
     suspend fun queueForVoice(query: String): AutoQueue? {
         val q = query.trim()
         val tracks = when {
-            q.isEmpty() && online() -> remote { api.mix() }
+            q.isEmpty() && online() -> remote { api.mix().tracks }
             q.isEmpty() -> offline.downloadedTracks.first()
             !online() -> offline.search(q)
             else -> {

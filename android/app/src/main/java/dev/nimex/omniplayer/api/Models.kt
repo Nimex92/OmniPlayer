@@ -136,3 +136,40 @@ data class Recommendations(
     val becauseYouListen: List<BecauseYouListen> = emptyList(),
     val rediscover: List<Album> = emptyList(),
 )
+
+/** El mix del día: sus canciones y la fecha (`yyyy-MM-dd`) para la que se generó. */
+@Serializable
+data class Mix(val tracks: List<Track>, val generatedFor: String)
+
+/** Artista sugerido por «Descubre» (Deezer), con los artistas de la biblioteca que lo motivan. */
+@Serializable
+data class DiscoverArtist(val deezerId: Long, val name: String, val because: List<String> = emptyList())
+
+@Serializable
+data class ExternalArtist(val deezerId: Long, val name: String, val fans: Long = 0)
+
+/** Canción de Deezer; [trackId] es el id propio si ya está en la biblioteca. */
+@Serializable
+data class ExternalTrack(
+    val deezerId: Long,
+    val title: String,
+    val artist: String,
+    val album: String,
+    val durationMs: Long? = null,
+    val trackId: String? = null,
+)
+
+/** Descarga de una canción de Deezer a la biblioteca del servidor. */
+@Serializable
+data class DownloadJob(
+    val id: String,
+    val deezerTrackId: Long,
+    val title: String,
+    val artist: String,
+    val status: String,
+    val progress: Double? = null,
+    val error: String? = null,
+    val trackId: String? = null,
+) {
+    val finished: Boolean get() = status == "done" || status == "failed"
+}

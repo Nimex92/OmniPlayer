@@ -3,6 +3,11 @@ package dev.nimex.omniplayer.ui
 import dev.nimex.omniplayer.api.Album
 import dev.nimex.omniplayer.api.Artist
 import dev.nimex.omniplayer.api.BecauseYouListen
+import dev.nimex.omniplayer.api.DiscoverArtist
+import dev.nimex.omniplayer.api.DownloadJob
+import dev.nimex.omniplayer.api.ExternalArtist
+import dev.nimex.omniplayer.api.ExternalTrack
+import dev.nimex.omniplayer.api.Mix
 import dev.nimex.omniplayer.api.LibraryApi
 import dev.nimex.omniplayer.api.MyProfile
 import dev.nimex.omniplayer.api.Playlist
@@ -47,19 +52,30 @@ fun track(id: String, album: String = "Disco", albumId: String = "al1") = Track(
     trackNo = 1, discNo = 1, durationMs = 180_000, hasCover = true,
 )
 
+/** `track(id)` a secas dentro de `FakeLibraryApi` sería su propio `track` (suspend). */
+fun trackOf(id: String): Track = track(id)
+
 fun sampleAlbum(id: String) = Album(id, "Álbum $id", "Artista", "ar1", 2020, 3, 540_000, "t1")
 
 /** Servidor falso en memoria: apunta cada llamada; con [failing] todo falla como sin red. */
 class FakeLibraryApi : LibraryApi {
     val calls = mutableListOf<String>()
     var failing = false
-    var mixTracks = listOf(track("t1"), track("t2"))
-    var albumTracks = listOf(track("t1"), track("t2"), track("t3"))
-    var searchResult = SearchResult(tracks = listOf(track("s1")))
+    var mixTracks = listOf(trackOf("t1"), trackOf("t2"))
+    var mixGeneratedFor = "2026-12-25"
+    var discoverArtists = listOf(DiscoverArtist(42, "Artista externo", listOf("Artista")))
+    var externalArtist = ExternalArtist(42, "Artista externo", 1000)
+    var externalTracks = listOf(ExternalTrack(7, "Canción externa", "Artista externo", "Disco externo", 180_000))
+    var externalSearchResult = listOf(ExternalTrack(7, "Canción externa", "Artista externo", "Disco externo", 180_000))
+
+    /** Lo que devuelve `downloadJob`, uno por llamada y en orden (el último se repite). */
+    val jobs = ArrayDeque<DownloadJob>()
+    var albumTracks = listOf(trackOf("t1"), trackOf("t2"), trackOf("t3"))
+    var searchResult = SearchResult(tracks = listOf(trackOf("s1")))
     var playlistDetail: PlaylistDetail? = null
     var savedLists: List<Playlist> = emptyList()
     var myLists: List<Playlist> = emptyList()
-    var radioTracks = listOf(track("r1"), track("r2"))
+    var radioTracks = listOf(trackOf("r1"), trackOf("r2"))
 
     /** Llamadas (por su nombre, sin los argumentos) que fallan aunque el resto funcione. */
     val failingOn = mutableSetOf<String>()
@@ -73,14 +89,14 @@ class FakeLibraryApi : LibraryApi {
         if (failing || name.substringBefore(':') in failingOn) throw IOException("Sin red")
     }
 
-    override suspend fun mix(): List<Track> { hit("mix"); return mixTracks }
+    override suspend fun mix(): Mix { hit("mix"); return Mix(mixTracks, mixGeneratedFor) }
     override suspend fun recentAlbums(): List<Album> { hit("recentAlbums"); return listOf(sampleAlbum("al1")) }
     override suspend fun recommendations(): Recommendations {
         hit("recommendations")
         val a = Artist("ar1", "Artista", 1, 3, "t1")
         return Recommendations(listOf(BecauseYouListen(a, listOf(a))), listOf(sampleAlbum("al2")))
     }
-    override suspend fun likedTracks(): List<Track> { hit("likedTracks"); return listOf(track("t1")) }
+    override suspend fun likedTracks(): List<Track> { hit("likedTracks"); return listOf(trackOf("t1")) }
     override suspend fun likedIds(): Set<String> { hit("likedIds"); return emptySet() }
     /** Si no es null, `like` espera a que se complete (para probar lo que pasa mientras tanto). */
     var likeGate: kotlinx.coroutines.CompletableDeferred<Unit>? = null
@@ -133,7 +149,7 @@ class FakeLibraryApi : LibraryApi {
         val d = playlistDetail ?: throw IOException("no")
         val next = (d.entries.maxOfOrNull { it.id } ?: 0L) + 1
         return edited(d.entries + trackIds.mapIndexed { i, t ->
-            dev.nimex.omniplayer.api.PlaylistEntry(next + i, track(t), 1)
+            dev.nimex.omniplayer.api.PlaylistEntry(next + i, trackOf(t), 1)
         })
     }
     override suspend fun removeFromPlaylist(id: String, entryId: Long): PlaylistDetail {
@@ -163,8 +179,23 @@ class FakeLibraryApi : LibraryApi {
         hit("uploadAvatar:$mimeType"); return MyProfile("u1", "Ana", "ana@x.org", 1, 0, 0)
     }
     override suspend fun removeAvatar(): MyProfile { hit("removeAvatar"); return MyProfile("u1", "Ana", "ana@x.org", null, 0, 0) }
-    override suspend fun topArtists(): List<TopArtist> { hit("topArtists"); return emptyList() }
-    override suspend fun topTracks(): List<Track> { hit("topTracks"); return emptyList() }
+    override suspend fun topArtists(range: String, limit: Int?): List<TopArtist> { hit("topArtists"); return emptyList() }
+    override suspend fun topTracks(range: String, limit: Int?): List<Track> { hit("topTracks"); return emptyList() }
+    override suspend fun track(id: String): Track { hit("track:$id"); return trackOf(id) }
+    override suspend fun discover(): List<DiscoverArtist> { hit("discover"); return discoverArtists }
+    override suspend fun externalArtist(deezerId: Long): Pair<ExternalArtist, List<ExternalTrack>> {
+        hit("externalArtist:$deezerId"); return externalArtist to externalTracks
+    }
+    override suspend fun externalSearch(q: String): List<ExternalTrack> { hit("externalSearch:$q"); return externalSearchResult }
+    override suspend fun startDownload(deezerTrackId: Long): DownloadJob {
+        hit("startDownload:$deezerTrackId")
+        return DownloadJob("j1", deezerTrackId, "Canción externa", "Artista externo", "queued")
+    }
+    override suspend fun downloadJob(id: String): DownloadJob {
+        hit("downloadJob:$id")
+        return (if (jobs.size > 1) jobs.removeFirst() else jobs.firstOrNull())
+            ?: DownloadJob(id, 7, "Canción externa", "Artista externo", "done", 1.0, trackId = "t1")
+    }
 }
 
 class FakeOffline : OfflineLibrary {
