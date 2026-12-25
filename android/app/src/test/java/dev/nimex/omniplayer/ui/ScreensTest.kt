@@ -343,6 +343,20 @@ class ScreensTest {
     }
 
     @Test
+    fun bibliotecaTieneCrearListaSoloConRed() {
+        val red = FakeConnectivity(true)
+        compose.setContent { OmniTheme { OmniShell(deps(connectivity = red), userName = "Lucía Prieto") } }
+        waitFor("Tu mix")
+        compose.onNodeWithText("Biblioteca").performClick()
+        waitFor("Tus me gusta")
+        compose.onNodeWithContentDescription("Crear lista").assertExists()
+        red.online.value = false
+        compose.waitUntil(5_000) {
+            compose.onAllNodes(hasContentDescription("Crear lista")).fetchSemanticsNodes().isEmpty()
+        }
+    }
+
+    @Test
     fun listaAjena() {
         library.tracks.forEach { coverFile(it.id) }
         compose.setContent { OmniTheme { OmniShell(deps(), userName = "Lucía Prieto") } }

@@ -7,6 +7,7 @@ import dev.nimex.omniplayer.api.Artist
 import dev.nimex.omniplayer.api.LibraryApi
 import dev.nimex.omniplayer.api.Playlist
 import dev.nimex.omniplayer.playback.Connectivity
+import dev.nimex.omniplayer.playlists.Playlists
 import dev.nimex.omniplayer.ui.attempt
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -30,11 +31,15 @@ data class LibraryState(
 class LibraryViewModel(
     private val api: LibraryApi,
     private val connectivity: Connectivity,
+    private val playlists: Playlists,
 ) : ViewModel() {
     private val _state = MutableStateFlow(LibraryState())
     val state: StateFlow<LibraryState> = _state.asStateFlow()
 
     init {
+        viewModelScope.launch {
+            playlists.mine.collect { mine -> _state.update { it.copy(playlists = mine) } }
+        }
         viewModelScope.launch {
             connectivity.online.collect { online ->
                 _state.update { it.copy(offline = !online) }
@@ -46,24 +51,32 @@ class LibraryViewModel(
     fun load() {
         viewModelScope.launch {
             _state.update { it.copy(loading = true, error = null) }
-            val playlists = async { attempt { api.playlists() } }
+            val mine = async { playlists.refresh() }
             val saved = async { attempt { api.savedPlaylists() } }
             val artists = async { attempt { api.artists() } }
             val albums = async { attempt { api.albums(0, 500, "title") } }
-            val p = playlists.await()
+            mine.await()
             val sv = saved.await()
             val ar = artists.await()
             val al = albums.await()
             _state.update {
                 it.copy(
                     loading = false,
-                    error = if (p == null && ar == null && al == null) "No se ha podido cargar la biblioteca." else null,
-                    playlists = p ?: it.playlists,
+                    error = if (ar == null && al == null) "No se ha podido cargar la biblioteca." else null,
                     saved = sv ?: it.saved,
                     artists = ar ?: it.artists,
                     albums = al ?: it.albums,
                 )
             }
+        }
+    }
+
+    /** Crea una lista con el nombre por defecto y avisa con su id; si falla, `Playlists` ya avisó. */
+    fun create(onCreated: (String) -> Unit) {
+        viewModelScope.launch {
+            // El nombre sale de las listas que ya hay, así que se leen antes de crear.
+            playlists.refresh()
+            playlists.create()?.let { onCreated(it.id) }
         }
     }
 }

@@ -19,6 +19,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -57,16 +58,26 @@ fun LibraryScreen(
     onOpenAlbum: (String) -> Unit,
 ) {
     val deps = LocalDeps.current
-    val vm: LibraryViewModel = viewModel { LibraryViewModel(deps.api, deps.connectivity) }
+    val vm: LibraryViewModel = viewModel { LibraryViewModel(deps.api, deps.connectivity, deps.playlists) }
     val s by vm.state.collectAsStateWithLifecycle()
     var tab by rememberSaveable { mutableIntStateOf(0) }
 
     LazyColumn(Modifier.fillMaxSize()) {
         item(key = "titulo") {
-            Text(
-                "Biblioteca", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.ExtraBold,
-                color = OmniColors.Fog, modifier = Modifier.padding(start = 16.dp, top = 16.dp, bottom = 8.dp),
-            )
+            Row(
+                Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 16.dp, bottom = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    "Biblioteca", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.ExtraBold,
+                    color = OmniColors.Fog, modifier = Modifier.weight(1f),
+                )
+                if (!s.offline) {
+                    IconButton(onClick = { vm.create(onOpenPlaylist) }) {
+                        Icon(OmniIcons.Add, contentDescription = "Crear lista", tint = OmniColors.Fog)
+                    }
+                }
+            }
         }
         item(key = "megusta") {
             EntryRow("Tus me gusta", "Lista", OmniIcons.Heart, onOpenLikes)
