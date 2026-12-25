@@ -3,6 +3,8 @@ package dev.nimex.omniplayer.ui.collection
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dev.nimex.omniplayer.api.LibraryApi
+import dev.nimex.omniplayer.api.PlaylistDetail
+import dev.nimex.omniplayer.api.PlaylistEntry
 import dev.nimex.omniplayer.api.PlaylistOwner
 import dev.nimex.omniplayer.api.Track
 import dev.nimex.omniplayer.data.OfflineLibrary
@@ -10,6 +12,7 @@ import dev.nimex.omniplayer.downloads.DownloadControls
 import dev.nimex.omniplayer.downloads.Downloads
 import dev.nimex.omniplayer.likes.Likes
 import dev.nimex.omniplayer.playback.Connectivity
+import dev.nimex.omniplayer.playlists.Playlists
 import dev.nimex.omniplayer.ui.Messages
 import dev.nimex.omniplayer.ui.attempt
 import dev.nimex.omniplayer.ui.components.formatDuration
@@ -55,7 +58,15 @@ data class CollectionState(
     val isPublic: Boolean = false,
     /** Lista de otra persona guardada en tu biblioteca. */
     val saved: Boolean = false,
-)
+    /** Entradas de la lista, en orden (vacía fuera de las listas); su `id` es la identidad, no la de la canción. */
+    val entries: List<PlaylistEntry> = emptyList(),
+    /** Artista del álbum (null fuera de los álbumes). */
+    val artistId: String? = null,
+    val isPlaylist: Boolean = false,
+) {
+    /** Solo una lista tuya y con red se puede reordenar, vaciar, renombrar o borrar. */
+    val editable: Boolean get() = isPlaylist && mine && !offline && error == null
+}
 
 /** Álbum, lista o «Tus me gusta»: cabecera, canciones, descarga y ♥. Sin red, lo descargado de la colección. */
 class CollectionViewModel(
@@ -71,6 +82,8 @@ class CollectionViewModel(
     private val appScope: CoroutineScope? = null,
     /** Tu id de usuario: una lista con otro dueño es ajena. */
     private val myId: String? = null,
+    /** Edición de listas (null en las pruebas que no la usan). */
+    private val playlists: Playlists? = null,
 ) : ViewModel() {
     val key: String = when (kind) {
         CollectionKind.ALBUM -> "album:$id"
@@ -91,6 +104,12 @@ class CollectionViewModel(
     val state: StateFlow<CollectionState> = _state.asStateFlow()
 
     val liked: StateFlow<Set<String>> = likes.liked
+
+    /** Número de la última edición mandada: la respuesta de una anterior ya no pisa el estado. */
+    private var editVersion = 0
+
+    /** Orden (por entrada) que tiene el servidor, o el último que se le ha mandado. */
+    private var sentOrder: List<Long> = emptyList()
 
     val downloadedIds: StateFlow<Set<String>> =
         offline.doneIds.stateIn(viewModelScope, SharingStarted.Eagerly, emptySet())
@@ -117,6 +136,7 @@ class CollectionViewModel(
             _state.update { it.copy(loading = true, error = null, offline = !online) }
             val loaded = if (online) attempt { fetch() } else null
             if (loaded != null) {
+                sentOrder = loaded.entries.map { it.id }
                 _state.update { loaded.copy(loading = false, download = it.download, label = it.label) }
                 return@launch
             }
@@ -133,6 +153,7 @@ class CollectionViewModel(
                     subtitle = countLabel(tracks.size),
                     coverTrackId = it.coverTrackId ?: tracks.firstOrNull { t -> t.hasCover }?.id,
                     tracks = tracks,
+                    isPlaylist = kind == CollectionKind.PLAYLIST,
                     // Sin red no se sabe el id del dueño: solo se muestra su nombre.
                     owner = ownerName?.let { n -> PlaylistOwner("", n) },
                     mine = ownerName == null,
@@ -155,6 +176,7 @@ class CollectionViewModel(
                     .joinToString(" · "),
                 coverTrackId = album.coverTrackId ?: tracks.firstOrNull { it.hasCover }?.id,
                 tracks = tracks,
+                artistId = album.artistId,
             )
         }
         CollectionKind.PLAYLIST -> {
@@ -169,6 +191,8 @@ class CollectionViewModel(
                 mine = p.owner == null || p.owner.id == myId,
                 isPublic = p.isPublic,
                 saved = p.saved,
+                entries = p.entries,
+                isPlaylist = true,
             )
         }
         CollectionKind.LIKES -> {
@@ -178,6 +202,74 @@ class CollectionViewModel(
                 subtitle = countLabel(tracks.size),
                 coverTrackId = tracks.firstOrNull { it.hasCover }?.id,
                 tracks = tracks,
+            )
+        }
+    }
+
+    /** Cambia el orden solo en pantalla, mientras se arrastra; [commitOrder] lo manda. */
+    fun move(from: Int, to: Int) {
+        _state.update { s ->
+            if (from !in s.entries.indices || to !in s.entries.indices || from == to) return@update s
+            val next = s.entries.toMutableList().apply { add(to, removeAt(from)) }
+            s.copy(entries = next, tracks = next.map { it.track })
+        }
+    }
+
+    /** Al soltar: manda el orden actual si es distinto del que tiene el servidor. */
+    fun commitOrder() {
+        val ids = _state.value.entries.map { it.id }
+        if (ids == sentOrder) return
+        sentOrder = ids
+        val version = ++editVersion
+        viewModelScope.launch {
+            val detail = playlists?.reorder(id!!, ids)
+            if (version != editVersion) return@launch
+            if (detail == null) load() else applyDetail(detail)
+        }
+    }
+
+    /** «Subir» (-1) y «Bajar» (+1): mover y mandar de una vez. */
+    fun moveBy(index: Int, delta: Int) {
+        move(index, index + delta)
+        commitOrder()
+    }
+
+    fun removeEntry(entryId: Long) {
+        val before = _state.value.entries
+        if (before.none { it.id == entryId }) return
+        val next = before.filter { it.id != entryId }
+        _state.update { it.copy(entries = next, tracks = next.map { e -> e.track }) }
+        sentOrder = next.map { it.id }
+        val version = ++editVersion
+        viewModelScope.launch {
+            val detail = playlists?.removeEntry(id!!, entryId)
+            if (version != editVersion) return@launch
+            if (detail == null) load() else applyDetail(detail)
+        }
+    }
+
+    fun rename(name: String) {
+        viewModelScope.launch {
+            if (playlists?.rename(id!!, name) == true) _state.update { it.copy(title = name) }
+        }
+    }
+
+    /** Borra la lista y, si ha ido bien, llama a [onDeleted] (para salir de la pantalla). */
+    fun delete(onDeleted: () -> Unit) {
+        viewModelScope.launch {
+            if (playlists?.delete(id!!) == true) onDeleted()
+        }
+    }
+
+    private fun applyDetail(p: PlaylistDetail) {
+        val tracks = p.entries.map { it.track }
+        sentOrder = p.entries.map { it.id }
+        _state.update {
+            it.copy(
+                entries = p.entries,
+                tracks = tracks,
+                subtitle = "${countLabel(tracks.size)} · ${formatDuration(p.durationMs)}",
+                coverTrackId = p.coverTrackIds.firstOrNull() ?: tracks.firstOrNull { t -> t.hasCover }?.id,
             )
         }
     }

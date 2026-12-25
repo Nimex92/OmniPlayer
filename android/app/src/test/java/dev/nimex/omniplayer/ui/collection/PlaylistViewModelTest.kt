@@ -5,6 +5,7 @@ import dev.nimex.omniplayer.api.PlaylistEntry
 import dev.nimex.omniplayer.api.PlaylistOwner
 import dev.nimex.omniplayer.likes.Likes
 import dev.nimex.omniplayer.playback.FakeConnectivity
+import dev.nimex.omniplayer.playlists.Playlists
 import dev.nimex.omniplayer.ui.FakeDownloads
 import dev.nimex.omniplayer.ui.FakeLibraryApi
 import dev.nimex.omniplayer.ui.FakeOffline
@@ -12,6 +13,7 @@ import dev.nimex.omniplayer.ui.FakePendingLikeDao
 import dev.nimex.omniplayer.ui.MainDispatcherRule
 import dev.nimex.omniplayer.ui.Messages
 import dev.nimex.omniplayer.ui.track
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -123,5 +125,138 @@ class PlaylistViewModelTest {
         val vm = vm("pl1")
         vm.toggleDownload()
         assertEquals(null, downloads.owners["playlist:pl1"])
+    }
+
+    // --- Edición ---
+
+    private val playlists = Playlists(api, downloads, messages)
+
+    private fun entry(id: Long, trackId: String) = PlaylistEntry(id, track(trackId), 1)
+
+    private fun detail3(owner: PlaylistOwner? = null, trackIds: List<String> = listOf("t1", "t2", "t3")) =
+        detail("pl1", owner).copy(entries = trackIds.mapIndexed { i, t -> entry(i + 1L, t) })
+
+    private fun editVm(id: String = "pl1") = CollectionViewModel(
+        CollectionKind.PLAYLIST, id, api, net, FakeOffline(), downloads, likes, messages,
+        myId = "u1", playlists = playlists,
+    )
+
+    private fun ids(vm: CollectionViewModel) = vm.state.value.entries.map { it.id }
+
+    @Test
+    fun moverYSoltarMandaElOrdenUnaVez() {
+        api.playlistDetail = detail3()
+        val vm = editVm()
+        vm.move(0, 2)
+        vm.move(2, 1)
+        assertEquals(listOf(2L, 1L, 3L), ids(vm))
+        assertEquals(listOf("t2", "t1", "t3"), vm.state.value.tracks.map { it.id })
+        assertTrue(api.calls.none { it.startsWith("reorderPlaylist") })
+        vm.commitOrder()
+        assertEquals(listOf("reorderPlaylist:pl1:2,1,3"), api.calls.filter { it.startsWith("reorderPlaylist") })
+    }
+
+    @Test
+    fun soltarSinCambiosNoLlama() {
+        api.playlistDetail = detail3()
+        val vm = editVm()
+        vm.commitOrder()
+        vm.move(0, 1)
+        vm.move(1, 0)
+        vm.commitOrder()
+        assertTrue(api.calls.none { it.startsWith("reorderPlaylist") })
+    }
+
+    @Test
+    fun cancionRepetidaSeMueveSoloLaEntrada() {
+        api.playlistDetail = detail3(trackIds = listOf("t1", "t2", "t1"))
+        val vm = editVm()
+        vm.moveBy(2, -1)
+        assertTrue("reorderPlaylist:pl1:1,3,2" in api.calls)
+        assertEquals(listOf(1L, 3L, 2L), ids(vm))
+    }
+
+    @Test
+    fun ordenesSeguidasGanaLaUltima() {
+        api.playlistDetail = detail3()
+        val vm = editVm()
+        val first = CompletableDeferred<Unit>()
+        api.reorderGates += first
+        vm.moveBy(0, 1)            // 2,1,3: se queda esperando la respuesta
+        vm.moveBy(2, -1)           // 2,3,1: responde enseguida
+        assertEquals(listOf(2L, 3L, 1L), ids(vm))
+        first.complete(Unit)       // la primera responde tarde, con el orden viejo
+        assertEquals(listOf(2L, 3L, 1L), ids(vm))
+        assertEquals(listOf("t2", "t3", "t1"), vm.state.value.tracks.map { it.id })
+    }
+
+    @Test
+    fun siElOrdenFallaRecargaYAvisa() = runBlocking {
+        api.playlistDetail = detail3()
+        val vm = editVm()
+        api.failingOn += "reorderPlaylist"
+        val loads = api.calls.count { it == "playlist:pl1" }
+        vm.moveBy(0, 2)
+        assertEquals(loads + 1, api.calls.count { it == "playlist:pl1" })
+        assertEquals(listOf(1L, 2L, 3L), ids(vm))
+        assertEquals(Playlists.NETWORK_FAILURE, messages.flow.first())
+    }
+
+    @Test
+    fun quitarEntradaLaQuitaYSiFallaVuelve() = runBlocking {
+        api.playlistDetail = detail3(trackIds = listOf("t1", "t2", "t1"))
+        val vm = editVm()
+        vm.removeEntry(3)
+        assertTrue("removeFromPlaylist:pl1:3" in api.calls)
+        assertEquals(listOf(1L, 2L), ids(vm))
+        assertEquals("Quitada de la lista", messages.flow.first())
+
+        api.failingOn += "removeFromPlaylist"
+        vm.removeEntry(1)
+        assertEquals(listOf(1L, 2L), ids(vm))
+        assertEquals(Playlists.NETWORK_FAILURE, messages.flow.first())
+    }
+
+    @Test
+    fun renombrarYBorrar() {
+        api.playlistDetail = detail3()
+        val vm = editVm()
+        vm.rename("Nueva")
+        assertTrue("renamePlaylist:pl1:Nueva" in api.calls)
+        assertEquals("Nueva", vm.state.value.title)
+        var deleted = false
+        api.failingOn += "deletePlaylist"
+        vm.delete { deleted = true }
+        assertFalse(deleted)
+        api.failingOn -= "deletePlaylist"
+        vm.delete { deleted = true }
+        assertTrue(deleted)
+        assertTrue("deletePlaylist:pl1" in api.calls)
+    }
+
+    @Test
+    fun listaPropiaConRedEsEditable() {
+        api.playlistDetail = detail3(PlaylistOwner("u1", "Lucía"))
+        assertTrue(editVm().state.value.editable)
+    }
+
+    @Test
+    fun listaAjenaNoEsEditable() {
+        api.playlistDetail = detail3(PlaylistOwner("u2", "Ana"))
+        assertFalse(editVm().state.value.editable)
+    }
+
+    @Test
+    fun sinRedNoEsEditable() {
+        api.playlistDetail = detail3()
+        net.online.value = false
+        assertFalse(editVm().state.value.editable)
+    }
+
+    @Test
+    fun unAlbumGuardaSuArtistaYNoEsEditable() {
+        val vm = CollectionViewModel(CollectionKind.ALBUM, "al1", api, net, FakeOffline(), downloads, likes, messages)
+        assertEquals("ar1", vm.state.value.artistId)
+        assertFalse(vm.state.value.editable)
     }
 }

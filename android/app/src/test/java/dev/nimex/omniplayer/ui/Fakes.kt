@@ -136,11 +136,15 @@ class FakeLibraryApi : LibraryApi {
         val d = playlistDetail ?: throw IOException("no")
         return edited(d.entries.filter { it.id != entryId })
     }
+    /** Una compuerta por llamada a `reorderPlaylist`, en orden: la llamada aplica el cambio y espera la suya antes de responder. */
+    val reorderGates = ArrayDeque<kotlinx.coroutines.CompletableDeferred<Unit>>()
     override suspend fun reorderPlaylist(id: String, entryIds: List<Long>): PlaylistDetail {
         hit("reorderPlaylist:$id:${entryIds.joinToString(",")}")
         val d = playlistDetail ?: throw IOException("no")
         val byId = d.entries.associateBy { it.id }
-        return edited(entryIds.mapNotNull { byId[it] })
+        val out = edited(entryIds.mapNotNull { byId[it] })
+        reorderGates.removeFirstOrNull()?.await()
+        return out
     }
     override suspend fun radio(trackId: String): List<Track> { hit("radio:$trackId"); return radioTracks }
     override suspend fun savePlaylist(id: String) = hit("savePlaylist:$id")

@@ -51,7 +51,7 @@ fun CollectionScreen(
     val deps = LocalDeps.current
     val vm: CollectionViewModel = viewModel {
         CollectionViewModel(kind, id, deps.api, deps.connectivity, deps.offline, deps.downloads, deps.likes, deps.messages,
-            deps.appScope, myId = deps.account.value?.id,
+            deps.appScope, myId = deps.account.value?.id, playlists = deps.playlists,
         )
     }
     val s by vm.state.collectAsStateWithLifecycle()
