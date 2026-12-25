@@ -8,7 +8,9 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
@@ -121,6 +123,40 @@ class OmniApi(
         val text = send(request("me/playlists", id).patch(body).build())
         return withContext(io) { decode(PlaylistSummaryEnv.serializer(), text) }.playlist
     }
+
+    override suspend fun createPlaylist(name: String): Playlist =
+        post("me/playlists", buildJsonObject { put("name", name) }, PlaylistSummaryEnv.serializer()).playlist
+
+    override suspend fun renamePlaylist(id: String, name: String): Playlist {
+        val body = buildJsonObject { put("name", name) }.toString().toRequestBody(jsonType)
+        val text = send(request("me/playlists", id).patch(body).build())
+        return withContext(io) { decode(PlaylistSummaryEnv.serializer(), text) }.playlist
+    }
+
+    override suspend fun deletePlaylist(id: String) {
+        send(request("me/playlists", id).delete().build())
+    }
+
+    override suspend fun addToPlaylist(id: String, trackIds: List<String>): PlaylistDetail =
+        post(
+            "me/playlists/$id/tracks",
+            buildJsonObject { put("trackIds", JsonArray(trackIds.map { JsonPrimitive(it) })) },
+            PlaylistEnv.serializer(),
+        ).playlist
+
+    override suspend fun removeFromPlaylist(id: String, entryId: Long): PlaylistDetail {
+        val text = send(request("me/playlists", id, "entries", entryId.toString()).delete().build())
+        return withContext(io) { decode(PlaylistEnv.serializer(), text) }.playlist
+    }
+
+    override suspend fun reorderPlaylist(id: String, entryIds: List<Long>): PlaylistDetail {
+        val body = buildJsonObject { put("entryIds", JsonArray(entryIds.map { JsonPrimitive(it) })) }
+            .toString().toRequestBody(jsonType)
+        val text = send(request("me/playlists", id, "order").put(body).build())
+        return withContext(io) { decode(PlaylistEnv.serializer(), text) }.playlist
+    }
+
+    override suspend fun radio(trackId: String): List<Track> = get("tracks/$trackId/radio", TracksEnv.serializer()).tracks
 
     override suspend fun savePlaylist(id: String) {
         send(request("me/saved-playlists", id).put(ByteArray(0).toRequestBody(null)).build())

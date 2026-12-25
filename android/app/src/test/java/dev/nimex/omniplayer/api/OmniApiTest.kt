@@ -271,6 +271,52 @@ class OmniApiTest {
         assertEquals("pl1", p.id)
     }
 
+    private val detailJson = """{"playlist":$plJson,"entries":[]}}"""
+
+    @Test fun crearListaHacePostConElNombre() = runTest {
+        enqueue("""{"playlist":$plJson}}""", code = 201)
+        val p = api.createPlaylist("Mi lista n.º 1")
+        val req = server.takeRequest()
+        assertEquals("POST", req.method)
+        assertEquals("/api/v1/me/playlists", req.path)
+        assertEquals("""{"name":"Mi lista n.º 1"}""", req.body.readUtf8())
+        assertEquals("pl1", p.id)
+    }
+
+    @Test fun reordenarMandaLosEntryIds() = runTest {
+        enqueue(detailJson)
+        val d = api.reorderPlaylist("pl1", listOf(3, 1, 2))
+        val req = server.takeRequest()
+        assertEquals("PUT", req.method)
+        assertEquals("/api/v1/me/playlists/pl1/order", req.path)
+        assertEquals("""{"entryIds":[3,1,2]}""", req.body.readUtf8())
+        assertEquals("pl1", d.id)
+    }
+
+    @Test fun quitarEntradaHaceDelete() = runTest {
+        enqueue(detailJson)
+        api.removeFromPlaylist("pl1", 7)
+        val req = server.takeRequest()
+        assertEquals("DELETE", req.method)
+        assertEquals("/api/v1/me/playlists/pl1/entries/7", req.path)
+    }
+
+    @Test fun borrarListaAceptaUn204SinCuerpo() = runTest {
+        server.enqueue(MockResponse().setResponseCode(204))
+        api.deletePlaylist("pl1")
+        val req = server.takeRequest()
+        assertEquals("DELETE", req.method)
+        assertEquals("/api/v1/me/playlists/pl1", req.path)
+    }
+
+    @Test fun radioDevuelveLasCanciones() = runTest {
+        enqueue("""{"tracks":[$trackJson]}""")
+        assertEquals(listOf("t1"), api.radio("t1").map { it.id })
+        val req = server.takeRequest()
+        assertEquals("GET", req.method)
+        assertEquals("/api/v1/tracks/t1/radio", req.path)
+    }
+
     @Test fun guardarYQuitarListaUsanPutYDelete() = runTest {
         server.enqueue(MockResponse().setResponseCode(204))
         server.enqueue(MockResponse().setResponseCode(204))

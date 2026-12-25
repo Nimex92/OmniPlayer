@@ -46,6 +46,9 @@ interface DownloadControls {
     suspend fun mark(key: String, title: String, coverTrackId: String?, ownerName: String? = null)
     suspend fun unmark(key: String)
     suspend fun removeAll()
+
+    /** Tras cambiar una lista: si [key] está descargada, se pone al día y se encola lo nuevo. */
+    suspend fun refreshIfMarked(key: String)
     suspend fun setUseMobileData(value: Boolean)
 
     /** Vuelve a intentar ya lo que falta y lo que falló. */
@@ -157,7 +160,7 @@ class Downloads(
     }
 
     /** Tras mandar un «me gusta»: si [key] está descargada, se pone al día y se encola lo nuevo. */
-    suspend fun refreshIfMarked(key: String) {
+    override suspend fun refreshIfMarked(key: String) {
         if (!canWrite() || !db.collections().isMarked(key).first()) return
         bestEffort { refresh(only = key) }
         enqueue()

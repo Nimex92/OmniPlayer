@@ -21,6 +21,13 @@ interface LibraryApi {
     suspend fun setPlaylistPublic(id: String, isPublic: Boolean): Playlist
     suspend fun savePlaylist(id: String)
     suspend fun unsavePlaylist(id: String)
+    suspend fun createPlaylist(name: String): Playlist
+    suspend fun renamePlaylist(id: String, name: String): Playlist
+    suspend fun deletePlaylist(id: String)
+    suspend fun addToPlaylist(id: String, trackIds: List<String>): PlaylistDetail
+    suspend fun removeFromPlaylist(id: String, entryId: Long): PlaylistDetail
+    suspend fun reorderPlaylist(id: String, entryIds: List<Long>): PlaylistDetail
+    suspend fun radio(trackId: String): List<Track>
     suspend fun myProfile(): MyProfile
     suspend fun userProfile(id: String): UserProfile
     suspend fun updateName(name: String): MyProfile

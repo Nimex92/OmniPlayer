@@ -123,6 +123,13 @@ private class SampleLibrary : LibraryApi {
     )
     override suspend fun savedPlaylists(): List<Playlist> = listOf(ajena)
     override suspend fun setPlaylistPublic(id: String, isPublic: Boolean): Playlist = throw IOException("no usada")
+    override suspend fun createPlaylist(name: String): Playlist = throw IOException("no usada")
+    override suspend fun renamePlaylist(id: String, name: String): Playlist = throw IOException("no usada")
+    override suspend fun deletePlaylist(id: String) = throw IOException("no usada")
+    override suspend fun addToPlaylist(id: String, trackIds: List<String>): PlaylistDetail = throw IOException("no usada")
+    override suspend fun removeFromPlaylist(id: String, entryId: Long): PlaylistDetail = throw IOException("no usada")
+    override suspend fun reorderPlaylist(id: String, entryIds: List<Long>): PlaylistDetail = throw IOException("no usada")
+    override suspend fun radio(trackId: String): List<Track> = throw IOException("no usada")
     override suspend fun savePlaylist(id: String) = Unit
     override suspend fun unsavePlaylist(id: String) = Unit
     override suspend fun myProfile(): MyProfile = MyProfile("u1", "Lucía Prieto", "lucia@example.com", null, 1, 42)

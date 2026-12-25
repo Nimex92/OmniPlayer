@@ -58,6 +58,8 @@ class FakeLibraryApi : LibraryApi {
     var searchResult = SearchResult(tracks = listOf(track("s1")))
     var playlistDetail: PlaylistDetail? = null
     var savedLists: List<Playlist> = emptyList()
+    var myLists: List<Playlist> = emptyList()
+    var radioTracks = listOf(track("r1"), track("r2"))
 
     /** Llamadas (por su nombre, sin los argumentos) que fallan aunque el resto funcione. */
     val failingOn = mutableSetOf<String>()
@@ -83,7 +85,7 @@ class FakeLibraryApi : LibraryApi {
         hit("like:$trackId")
     }
     override suspend fun unlike(trackId: String) = hit("unlike:$trackId")
-    override suspend fun playlists(): List<Playlist> { hit("playlists"); return emptyList() }
+    override suspend fun playlists(): List<Playlist> { hit("playlists"); return myLists }
     override suspend fun playlist(id: String): PlaylistDetail {
         hit("playlist:$id"); return playlistDetail ?: throw IOException("no")
     }
@@ -102,6 +104,41 @@ class FakeLibraryApi : LibraryApi {
         hit("setPlaylistPublic:$id:$isPublic")
         return Playlist(id, "Lista", 0, 0, emptyList(), 1, 1, isPublic = isPublic)
     }
+    override suspend fun createPlaylist(name: String): Playlist {
+        hit("createPlaylist:$name")
+        return Playlist("new1", name, 0, 0, emptyList(), 1, 1)
+    }
+    override suspend fun renamePlaylist(id: String, name: String): Playlist {
+        hit("renamePlaylist:$id:$name")
+        return Playlist(id, name, 0, 0, emptyList(), 1, 1)
+    }
+    override suspend fun deletePlaylist(id: String) = hit("deletePlaylist:$id")
+    private fun edited(entries: List<dev.nimex.omniplayer.api.PlaylistEntry>): PlaylistDetail {
+        val d = playlistDetail ?: throw IOException("no")
+        val out = d.copy(entries = entries, trackCount = entries.size)
+        playlistDetail = out
+        return out
+    }
+    override suspend fun addToPlaylist(id: String, trackIds: List<String>): PlaylistDetail {
+        hit("addToPlaylist:$id:${trackIds.joinToString(",")}")
+        val d = playlistDetail ?: throw IOException("no")
+        val next = (d.entries.maxOfOrNull { it.id } ?: 0L) + 1
+        return edited(d.entries + trackIds.mapIndexed { i, t ->
+            dev.nimex.omniplayer.api.PlaylistEntry(next + i, track(t), 1)
+        })
+    }
+    override suspend fun removeFromPlaylist(id: String, entryId: Long): PlaylistDetail {
+        hit("removeFromPlaylist:$id:$entryId")
+        val d = playlistDetail ?: throw IOException("no")
+        return edited(d.entries.filter { it.id != entryId })
+    }
+    override suspend fun reorderPlaylist(id: String, entryIds: List<Long>): PlaylistDetail {
+        hit("reorderPlaylist:$id:${entryIds.joinToString(",")}")
+        val d = playlistDetail ?: throw IOException("no")
+        val byId = d.entries.associateBy { it.id }
+        return edited(entryIds.mapNotNull { byId[it] })
+    }
+    override suspend fun radio(trackId: String): List<Track> { hit("radio:$trackId"); return radioTracks }
     override suspend fun savePlaylist(id: String) = hit("savePlaylist:$id")
     override suspend fun unsavePlaylist(id: String) = hit("unsavePlaylist:$id")
     override suspend fun myProfile(): MyProfile { hit("myProfile"); return MyProfile("u1", "Ana", "ana@x.org", null, 0, 0) }
@@ -157,6 +194,8 @@ class FakeDownloads : DownloadControls {
     }
     override suspend fun unmark(key: String) { unmarks += key; marked.value = marked.value - key }
     override suspend fun removeAll() { marked.value = emptySet() }
+    val refreshes = mutableListOf<String>()
+    override suspend fun refreshIfMarked(key: String) { refreshes += key }
     override suspend fun setUseMobileData(value: Boolean) = Unit
     override suspend fun retry() = Unit
 }
