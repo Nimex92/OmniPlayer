@@ -14,6 +14,7 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import dev.nimex.omniplayer.ui.album.AlbumScreen
 import dev.nimex.omniplayer.ui.artist.ArtistScreen
+import dev.nimex.omniplayer.ui.discover.ExternalArtistScreen
 import dev.nimex.omniplayer.ui.downloads.DownloadsScreen
 import dev.nimex.omniplayer.ui.home.HomeScreen
 import dev.nimex.omniplayer.ui.library.LibraryScreen
@@ -41,11 +42,13 @@ object Routes {
     const val PLAYER = "reproductor"
     const val PROFILE = "perfil"
     const val USER = "persona/{id}"
+    const val EXTERNAL = "fuera/{id}"
 
     fun album(id: String) = "album/${Uri.encode(id)}"
     fun artist(id: String) = "artista/${Uri.encode(id)}"
     fun playlist(id: String) = "lista/${Uri.encode(id)}"
     fun user(id: String) = "persona/${Uri.encode(id)}"
+    fun external(deezerId: Long) = "fuera/$deezerId"
 
     /** Pestañas de la barra de abajo. */
     val TABS = listOf(HOME, SEARCH, LIBRARY)
@@ -127,6 +130,10 @@ fun OmniNavHost(
                 it.arguments?.getString("id").orEmpty(), back,
                 onOpenPlaylist = { id -> nav.navigate(Routes.playlist(id)) },
             )
+        }
+        composable(Routes.EXTERNAL) {
+            val id = it.arguments?.getString("id")?.toLongOrNull()
+            if (id != null) ExternalArtistScreen(id, back)
         }
         composable(Routes.PLAYER) { PlayerScreen(onClose = back) }
     }

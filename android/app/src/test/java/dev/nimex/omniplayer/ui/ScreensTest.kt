@@ -18,6 +18,7 @@ import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -218,6 +219,7 @@ class ScreensTest {
         connectivity: dev.nimex.omniplayer.playback.Connectivity = net,
         devices: FakeRemoteLink = FakeRemoteLink(),
         controls: PlayerControls = player,
+        admin: Boolean = false,
     ): UiDeps {
         val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Unconfined)
         val preview = dev.nimex.omniplayer.discover.PreviewPlayer(FakeClipAudio(), controls, { null }, messages, scope)
@@ -231,14 +233,14 @@ class ScreensTest {
             play = { tracks, start, shuffle, _ -> controls.playQueue(tracks, start, shuffle) },
             likeToggle = { _, _ -> }, radio = {}, appScope = scope,
             logout = { loggedOut += Unit },
-            account = MutableStateFlow(Account("u1", "Lucía Prieto", "lucia@example.com", "musica.example")),
+            account = MutableStateFlow(Account("u1", "Lucía Prieto", "lucia@example.com", "musica.example", role = if (admin) "admin" else "user")),
             avatarUrl = { _, _ -> null },
             onProfileChanged = {},
             devices = devices,
             preview = preview,
             externalDownloads = externalDownloads,
             externalPlay = dev.nimex.omniplayer.discover.ExternalPlay(
-                externalDownloads, api, { attached }, { false }, messages, scope,
+                externalDownloads, api, { attached }, { admin }, messages, scope,
             ),
             libraryChanged = kotlinx.coroutines.flow.MutableSharedFlow(),
         )
@@ -565,6 +567,64 @@ class ScreensTest {
                 }
             }
         }
+    }
+
+    private fun artistaDeFuera(api: FakeLibraryApi, admin: Boolean = false) {
+        compose.setContent {
+            OmniTheme {
+                androidx.compose.runtime.CompositionLocalProvider(LocalDeps provides deps(api, admin = admin)) {
+                    dev.nimex.omniplayer.ui.discover.ExternalArtistScreen(42, {})
+                }
+            }
+        }
+    }
+
+    @Test
+    fun artistaDeFueraParaUnUsuario() {
+        val api = FakeLibraryApi().apply {
+            externalArtist = dev.nimex.omniplayer.api.ExternalArtist(42, "Artista externo", 12_345)
+            externalTracks = listOf(
+                ExternalTrack(7, "Canción externa", "Artista externo", "Disco externo", 180_000),
+                ExternalTrack(8, "Canción mía", "Artista externo", "Otro disco", 200_000, "t9"),
+            )
+        }
+        artistaDeFuera(api)
+        waitFor("Artista externo")
+        compose.onNodeWithText("No está en tu biblioteca").assertExists()
+        compose.onNodeWithText("12.345 fans en Deezer").assertExists()
+        compose.onNodeWithText("Escucha 30 segundos de cada canción.").assertExists()
+        compose.onNodeWithText("Datos y fragmentos de Deezer.").assertExists()
+        compose.onAllNodesWithText("En tu biblioteca").assertCountEquals(1)
+        compose.onNodeWithContentDescription("Escuchar fragmento de Canción externa").assertExists()
+        compose.onNodeWithContentDescription("Reproducir Canción mía").assertExists()
+    }
+
+    @Test
+    fun artistaDeFueraParaUnAdministradorYElPlayDescarga() {
+        val api = FakeLibraryApi()
+        artistaDeFuera(api, admin = true)
+        waitFor("Artista externo")
+        compose.onNodeWithText("Dale al play y la canción se descarga a tu biblioteca y empieza a sonar.").assertExists()
+        compose.onNodeWithContentDescription("Reproducir Canción externa").performClick()
+        compose.waitUntil(5_000) { "startDownload:7" in api.calls }
+    }
+
+    @Test
+    fun elPlayDeUnaQueYaTienesPoneLaTuya() {
+        val api = FakeLibraryApi().apply {
+            externalTracks = listOf(ExternalTrack(8, "Canción mía", "Artista externo", "Otro disco", 200_000, "t9"))
+        }
+        artistaDeFuera(api)
+        waitFor("Canción mía")
+        compose.onNodeWithContentDescription("Reproducir Canción mía").performClick()
+        compose.waitUntil(5_000) { "track:t9" in api.calls }
+    }
+
+    @Test
+    fun artistaDeFueraSinCanciones() {
+        artistaDeFuera(FakeLibraryApi().apply { externalTracks = emptyList() })
+        waitFor("Deezer no tiene canciones de este artista.")
+        compose.onNodeWithText("Datos y fragmentos de Deezer.").assertExists()
     }
 
     @Test
