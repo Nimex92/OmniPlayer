@@ -1,5 +1,6 @@
 package dev.nimex.omniplayer.discover
 
+import dev.nimex.omniplayer.api.ApiException
 import dev.nimex.omniplayer.api.DownloadJob
 import dev.nimex.omniplayer.api.ExternalTrack
 import dev.nimex.omniplayer.api.LibraryApi
@@ -15,6 +16,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import java.io.IOException
 import kotlin.math.roundToInt
 
 /**
@@ -79,12 +81,12 @@ class ExternalDownloads(
             put(job)
             while (!job.finished) {
                 delay(pollMs)
-                job = api.downloadJob(job.id)
+                job = poll(job.id)
                 put(job)
             }
             val trackId = job.trackId
             if (job.status == "failed" || trackId == null) {
-                messages.show("No se ha podido descargar “${t.title}”. ${job.error.orEmpty()}".trim())
+                messages.show("No se ha podido descargar «${t.title}». ${job.error.orEmpty()}".trim())
                 return
             }
             // La biblioteca ha cambiado: lo que esté en pantalla se vuelve a pedir.
@@ -95,14 +97,16 @@ class ExternalDownloads(
                 val track = api.track(trackId)
                 // Se vuelve a leer: la actividad puede haber cambiado mientras se pedía la canción.
                 val now = attached()
-                if (now != null) now.play(listOf(track)) else messages.show("“${t.title}” ya está en tu biblioteca")
+                if (now != null) now.play(listOf(track)) else messages.show("«${t.title}» ya está en tu biblioteca")
             } else {
-                messages.show("“${t.title}” ya está en tu biblioteca")
+                messages.show("«${t.title}» ya está en tu biblioteca")
             }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            messages.show(e.message ?: "No se ha podido descargar “${t.title}”.")
+            // Solo el mensaje del servidor (ya en español); el de un fallo de red suele venir en inglés.
+            val detail = (e as? ApiException)?.message.orEmpty()
+            messages.show("No se ha podido descargar «${t.title}». $detail".trim())
         } finally {
             synchronized(running) {
                 if (running[id] === me) {
@@ -111,6 +115,27 @@ class ExternalDownloads(
                 }
             }
         }
+    }
+
+    /**
+     * Pregunta cómo va [jobId]. Un fallo de red suelto no abandona la descarga (el servidor sigue con ella): se
+     * reintenta hasta [POLL_ATTEMPTS] veces. Un error del servidor ([ApiException]) sí la deja enseguida.
+     */
+    private suspend fun poll(jobId: String): DownloadJob {
+        var attempt = 1
+        while (true) {
+            try {
+                return api.downloadJob(jobId)
+            } catch (e: IOException) {
+                if (attempt >= POLL_ATTEMPTS) throw e
+                attempt++
+                delay(pollMs)
+            }
+        }
+    }
+
+    private companion object {
+        const val POLL_ATTEMPTS = 3
     }
 }
 

@@ -11,6 +11,9 @@ import dev.nimex.omniplayer.ui.FakePendingLikeDao
 import dev.nimex.omniplayer.ui.MainDispatcherRule
 import dev.nimex.omniplayer.ui.Messages
 import dev.nimex.omniplayer.ui.components.downloadedLabel
+import dev.nimex.omniplayer.api.LibraryApi
+import dev.nimex.omniplayer.api.Playlist
+import kotlinx.coroutines.CompletableDeferred
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -62,6 +65,30 @@ class MixViewModelTest {
         assertTrue("createPlaylist:Mix del 25 de diciembre" in api.calls)
         assertTrue("addToPlaylist:new1:t1,t2" in api.calls)
         assertEquals("new1", created)
+    }
+
+    @Test fun dosToquesSeguidosGuardanUnaSolaLista() {
+        api.playlistDetail = dev.nimex.omniplayer.api.PlaylistDetail("new1", "Mix del 25 de diciembre", 0, 0, emptyList(), 1, 1, emptyList())
+        val gate = CompletableDeferred<Unit>()
+        val lenta = object : LibraryApi by api {
+            override suspend fun createPlaylist(name: String): Playlist {
+                gate.await()
+                return api.createPlaylist(name)
+            }
+        }
+        val vm = CollectionViewModel(
+            CollectionKind.MIX, null, lenta, net, FakeOffline(), downloads, likes, messages,
+            playlists = Playlists(lenta, downloads, messages),
+        )
+        val abiertas = mutableListOf<String>()
+        vm.saveMixAsList { abiertas += it }
+        vm.saveMixAsList { abiertas += it }
+        gate.complete(Unit)
+        assertEquals(listOf("new1"), abiertas)
+        assertEquals(1, api.calls.count { it.startsWith("createPlaylist") })
+        // Acabada la primera, se puede volver a guardar.
+        vm.saveMixAsList { abiertas += it }
+        assertEquals(2, api.calls.count { it.startsWith("createPlaylist") })
     }
 
     @Test fun claveYEtiquetaDeDescarga() {

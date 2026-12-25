@@ -280,15 +280,24 @@ class CollectionViewModel(
     /** Fecha (`yyyy-MM-dd`) del mix que se ve; null hasta que se lee del servidor. */
     private var generatedFor: String? = null
 
+    /** Mientras se guarda el mix como lista: un segundo toque no crea otra. */
+    private var saving = false
+
     /** «Guardar como lista»: crea «Mix del <día> de <mes>» con todas las canciones y llama a [onCreated] con su id. */
     fun saveMixAsList(onCreated: (String) -> Unit) {
         val date = generatedFor ?: return
         val tracks = _state.value.tracks
         if (kind != CollectionKind.MIX || tracks.isEmpty() || playlists == null) return
+        if (saving) return
+        saving = true
         viewModelScope.launch {
-            val name = mixListName(date)
-            val created = playlists.create(name) ?: return@launch
-            if (playlists.addTracks(created.id, name, tracks) != null) onCreated(created.id)
+            try {
+                val name = mixListName(date)
+                val created = playlists.create(name) ?: return@launch
+                if (playlists.addTracks(created.id, name, tracks) != null) onCreated(created.id)
+            } finally {
+                saving = false
+            }
         }
     }
 

@@ -121,11 +121,7 @@ fun SearchScreen(
         if (s.searching && !outside) item(key = "cargando") { Loading() }
         if (!outside) s.error?.let { item(key = "error") { ErrorBox(it) } }
         val external = s.visibleExternal
-        if (!outside && !s.searching && s.query.isNotBlank() && s.error == null && s.result.artists.isEmpty() &&
-            s.result.albums.isEmpty() && tracks.isEmpty() && people.isEmpty() && lists.isEmpty() && external.isEmpty()
-        ) {
-            item(key = "vacio") { ErrorBox("No hay resultados para «${s.query.trim()}».") }
-        }
+        s.libraryEmptyText?.let { item(key = "vacio") { ErrorBox(it) } }
         if (people.isNotEmpty()) item(key = "personas") { SectionTitle("Personas") }
         items(people, key = { "u-${it.id}" }) { p ->
             val photo = p.avatarVersion?.let { v -> deps.avatarUrl(p.id, v) }

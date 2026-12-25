@@ -45,6 +45,23 @@ data class SearchState(
             scope == SearchScope.OUTSIDE -> external.take(shown)
             else -> emptyList()
         }
+
+    /**
+     * El aviso de que la biblioteca no tiene nada para [query] (null si no toca). En «Todo» con red puede haber cosas
+     * de fuera, así que habla solo de la biblioteca, como la web; donde solo se ve la biblioteca, el de siempre.
+     */
+    val libraryEmptyText: String?
+        get() {
+            val q = query.trim()
+            val outside = !offline && scope == SearchScope.OUTSIDE
+            if (outside || q.isEmpty() || searching || error != null) return null
+            val r = result
+            if (r.artists.isNotEmpty() || r.albums.isNotEmpty() || r.tracks.isNotEmpty() || r.people.isNotEmpty() ||
+                r.playlists.isNotEmpty()
+            ) return null
+            val withExternal = !offline && scope == SearchScope.ALL && q.length >= MIN_EXTERNAL_CHARS
+            return if (withExternal) "No hay nada con «$q» en la biblioteca." else "No hay resultados para «$q»."
+        }
 }
 
 const val PAGE = 25
@@ -113,16 +130,21 @@ class SearchViewModel(
                 }
         }
         viewModelScope.launch {
+            // Lo último que se pidió fuera: si vuelve lo mismo es que ha cambiado la biblioteca.
+            var last: Pair<String, Boolean>? = null
             params
                 .map { Triple(it.q, it.online && it.scope != SearchScope.LIBRARY && it.q.length >= MIN_EXTERNAL_CHARS, it.tick) }
                 .distinctUntilChanged()
                 .collectLatest { (q, needed, _) ->
+                    val refresh = needed && last == (q to true)
+                    last = q to needed
                     if (!needed) {
                         _state.update { it.copy(external = emptyList(), externalSearching = false, externalFailed = false) }
                         return@collectLatest
                     }
-                    _state.update { it.copy(externalSearching = true, externalFailed = false, shown = PAGE) }
-                    val found = attempt { api.externalSearch(q) }
+                    // Al refrescar se deja lo que se ve (y lo desplegado) hasta que llegue lo nuevo.
+                    if (!refresh) _state.update { it.copy(externalSearching = true, externalFailed = false, shown = PAGE) }
+                    val found = attempt { api.externalSearch(q) }?.distinctBy { it.deezerId }
                     _state.update {
                         it.copy(
                             externalSearching = false,

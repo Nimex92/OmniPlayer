@@ -1,5 +1,6 @@
 package dev.nimex.omniplayer.discover
 
+import dev.nimex.omniplayer.api.ApiException
 import dev.nimex.omniplayer.api.DownloadJob
 import dev.nimex.omniplayer.api.ExternalTrack
 import dev.nimex.omniplayer.api.Track
@@ -20,6 +21,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.IOException
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class ExternalDownloadsTest {
@@ -71,7 +73,7 @@ class ExternalDownloadsTest {
         player.state.value = NowPlaying(trackOf("t2"), isPlaying = true)
         advanceUntilIdle()
         assertTrue(played.isEmpty())
-        assertEquals("“T” ya está en tu biblioteca", messages.flow.first())
+        assertEquals("«T» ya está en tu biblioteca", messages.flow.first())
         assertEquals(1, changed)
     }
 
@@ -83,7 +85,7 @@ class ExternalDownloadsTest {
         d.start(ExternalTrack(8, "U", "Artista externo", "Disco externo"))
         advanceUntilIdle()
         assertEquals(1, played.size)
-        assertEquals("“T” ya está en tu biblioteca", messages.flow.first())
+        assertEquals("«T» ya está en tu biblioteca", messages.flow.first())
     }
 
     @Test
@@ -106,7 +108,7 @@ class ExternalDownloadsTest {
         d.start(t(7))
         advanceUntilIdle()
         assertTrue(played.isEmpty())
-        assertEquals("No se ha podido descargar “T”. Sin resultados", messages.flow.first())
+        assertEquals("No se ha podido descargar «T». Sin resultados", messages.flow.first())
         assertEquals(0, changed)
         assertTrue(d.jobs.value.isEmpty())
     }
@@ -116,7 +118,7 @@ class ExternalDownloadsTest {
         api.jobs += job("failed")
         downloads().start(t(7))
         advanceUntilIdle()
-        assertEquals("No se ha podido descargar “T”.", messages.flow.first())
+        assertEquals("No se ha podido descargar «T».", messages.flow.first())
     }
 
     @Test
@@ -125,13 +127,50 @@ class ExternalDownloadsTest {
         val d = downloads()
         d.start(t(7))
         advanceUntilIdle()
-        assertEquals("Sin red", messages.flow.first())
+        // El texto de la excepción de red (a menudo en inglés) no se enseña.
+        assertEquals("No se ha podido descargar «T».", messages.flow.first())
         assertTrue(d.jobs.value.isEmpty())
         // Tras el fallo se puede volver a pedir.
         api.failing = false
         d.start(t(7))
         advanceUntilIdle()
         assertEquals(2, api.calls.count { it == "startDownload:7" })
+    }
+
+    @Test
+    fun unFalloDeRedAlPreguntarSeReintenta() = runTest {
+        api.jobs += job("downloading")
+        api.jobs += job("done", trackId = "t9")
+        api.downloadJobErrors += IOException("timeout")
+        api.downloadJobErrors += IOException("Unable to resolve host")
+        val d = downloads()
+        d.start(t(7))
+        advanceUntilIdle()
+        assertEquals(listOf(listOf(trackOf("t9"))), played)
+        assertEquals(4, api.calls.count { it.startsWith("downloadJob") })
+    }
+
+    @Test
+    fun tresFallosDeRedSeguidosLaDejan() = runTest {
+        api.jobs += job("downloading")
+        repeat(3) { api.downloadJobErrors += IOException("timeout") }
+        val d = downloads()
+        d.start(t(7))
+        advanceUntilIdle()
+        assertEquals(3, api.calls.count { it.startsWith("downloadJob") })
+        assertEquals("No se ha podido descargar «T».", messages.flow.first())
+        assertTrue(played.isEmpty())
+        assertTrue(d.jobs.value.isEmpty())
+    }
+
+    @Test
+    fun unErrorDelServidorLaDejaEnseguidaConSuMensaje() = runTest {
+        api.downloadJobErrors += ApiException(500, "El servidor no responde")
+        val d = downloads()
+        d.start(t(7))
+        advanceUntilIdle()
+        assertEquals(1, api.calls.count { it.startsWith("downloadJob") })
+        assertEquals("No se ha podido descargar «T». El servidor no responde", messages.flow.first())
     }
 
     @Test
@@ -157,7 +196,7 @@ class ExternalDownloadsTest {
         assertEquals(1, played.size)
         assertEquals(1, api.calls.count { it == "startDownload:7" })
         // La 7 acaba primero (se pidió antes) y no suena: la última pedida es la 8.
-        assertEquals("“T” ya está en tu biblioteca", messages.flow.first())
+        assertEquals("«T» ya está en tu biblioteca", messages.flow.first())
     }
 
     @Test
@@ -170,7 +209,7 @@ class ExternalDownloadsTest {
         attached = null
         advanceUntilIdle()
         assertTrue(played.isEmpty())
-        assertEquals("“T” ya está en tu biblioteca", messages.flow.first())
+        assertEquals("«T» ya está en tu biblioteca", messages.flow.first())
         assertEquals(1, changed)
     }
 
@@ -200,7 +239,7 @@ class ExternalDownloadsTest {
         attach(other)
         advanceUntilIdle()
         assertTrue(played.isEmpty())
-        assertEquals("“T” ya está en tu biblioteca", messages.flow.first())
+        assertEquals("«T» ya está en tu biblioteca", messages.flow.first())
     }
 
     @Test

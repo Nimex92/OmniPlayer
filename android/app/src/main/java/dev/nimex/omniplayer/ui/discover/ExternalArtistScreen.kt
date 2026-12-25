@@ -16,6 +16,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -55,7 +56,10 @@ fun ExternalArtistScreen(deezerId: Long, onBack: () -> Unit) {
                     "No está en tu biblioteca", color = OmniColors.Lilac, style = MaterialTheme.typography.labelMedium,
                     modifier = Modifier.padding(top = 12.dp),
                 )
-                Text(artist.name, color = OmniColors.Fog, style = MaterialTheme.typography.headlineMedium)
+                Text(
+                    artist.name, color = OmniColors.Fog, style = MaterialTheme.typography.headlineMedium,
+                    textAlign = TextAlign.Center,
+                )
                 Text(
                     "${NumberFormat.getIntegerInstance(Locale("es", "ES")).format(artist.fans)} fans en Deezer",
                     color = OmniColors.Haze, style = MaterialTheme.typography.bodyMedium,

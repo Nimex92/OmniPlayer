@@ -1,6 +1,8 @@
 package dev.nimex.omniplayer.ui.top
 
+import dev.nimex.omniplayer.api.LibraryApi
 import dev.nimex.omniplayer.api.TopArtist
+import kotlinx.coroutines.CompletableDeferred
 import dev.nimex.omniplayer.playback.FakeConnectivity
 import dev.nimex.omniplayer.ui.FakeLibraryApi
 import dev.nimex.omniplayer.ui.MainDispatcherRule
@@ -41,6 +43,27 @@ class TopViewModelTest {
         assertEquals("all", vm.state.value.range)
         assertEquals("all:null", api.topArtistCalls.last())
         assertEquals("all:null", api.topTrackCalls.last())
+    }
+
+    @Test
+    fun alCambiarDeRangoNoSeVeLoDelOtroMientrasCarga() {
+        val gate = CompletableDeferred<Unit>()
+        val lenta = object : LibraryApi by api {
+            override suspend fun topArtists(range: String, limit: Int?): List<TopArtist> {
+                if (range == "all") gate.await()
+                return api.topArtists(range, limit)
+            }
+        }
+        val vm = TopViewModel(lenta, FakeConnectivity(true))
+        assertEquals(1, vm.state.value.artists.size)
+        vm.setRange("all")
+        assertEquals("all", vm.state.value.range)
+        assertTrue(vm.state.value.artists.isEmpty())
+        assertTrue(vm.state.value.tracks.isEmpty())
+        assertTrue(vm.state.value.loading)
+        gate.complete(Unit)
+        assertEquals(1, vm.state.value.artists.size)
+        assertEquals(2, vm.state.value.tracks.size)
     }
 
     @Test

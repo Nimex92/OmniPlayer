@@ -200,8 +200,11 @@ class FakeLibraryApi : LibraryApi {
         hit("startDownload:$deezerTrackId")
         return DownloadJob("j1", deezerTrackId, "Canción externa", "Artista externo", "queued")
     }
+    /** Errores que lanza `downloadJob` antes de contestar, uno por llamada y en orden. */
+    val downloadJobErrors = ArrayDeque<Exception>()
     override suspend fun downloadJob(id: String): DownloadJob {
         hit("downloadJob:$id")
+        downloadJobErrors.removeFirstOrNull()?.let { throw it }
         return (if (jobs.size > 1) jobs.removeFirst() else jobs.firstOrNull())
             ?: DownloadJob(id, 7, "Canción externa", "Artista externo", "done", 1.0, trackId = "t1")
     }

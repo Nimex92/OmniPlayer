@@ -5,6 +5,8 @@ import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import dev.nimex.omniplayer.api.ExternalTrack
+import dev.nimex.omniplayer.api.LibraryApi
+import kotlinx.coroutines.CompletableDeferred
 import dev.nimex.omniplayer.api.Person
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
@@ -180,6 +182,69 @@ class SearchViewModelTest {
         advanceUntilIdle()
         assertEquals(2, api.calls.count { it == "search:sol" })
         assertEquals(2, api.calls.count { it == "externalSearch:sol" })
+    }
+
+    @Test
+    fun alCambiarLaBibliotecaFueraSeConservaLoQueSeVe() = runTest(main.dispatcher) {
+        api.externalSearchResult = ext(30)
+        var gate: CompletableDeferred<Unit>? = null
+        val lenta = object : LibraryApi by api {
+            override suspend fun externalSearch(q: String): List<ExternalTrack> {
+                gate?.await()
+                return api.externalSearch(q)
+            }
+        }
+        val v = SearchViewModel(lenta, FakeConnectivity(true), RoomOfflineLibrary(db), settings(backgroundScope), changed)
+        v.setScope(SearchScope.OUTSIDE)
+        v.setQuery("sol")
+        advanceUntilIdle()
+        v.showMore()
+        assertEquals(50, v.state.value.shown)
+        gate = CompletableDeferred()
+        api.externalSearchResult = ext(31)
+        changed.emit(Unit)
+        advanceUntilIdle()
+        // Mientras llega lo nuevo, sigue la lista de antes (no «Buscando…») y lo ya desplegado.
+        assertEquals(false, v.state.value.externalSearching)
+        assertEquals(30, v.state.value.external.size)
+        assertEquals(50, v.state.value.shown)
+        gate!!.complete(Unit)
+        advanceUntilIdle()
+        assertEquals(31, v.state.value.external.size)
+        assertEquals(50, v.state.value.shown)
+        // Otra búsqueda sí vuelve a empezar.
+        v.setQuery("luna")
+        advanceUntilIdle()
+        assertEquals(PAGE, v.state.value.shown)
+    }
+
+    @Test
+    fun loDeFueraSinRepetidos() = runTest(main.dispatcher) {
+        api.externalSearchResult = ext(3) + ext(2)
+        val v = vm(FakeConnectivity(true))
+        v.setQuery("sol")
+        advanceUntilIdle()
+        assertEquals(listOf(1L, 2L, 3L), v.state.value.external.map { it.deezerId })
+    }
+
+    @Test
+    fun avisoDeBibliotecaVacia() {
+        val vacio = SearchState(query = " sol ", result = SearchResult())
+        // En «Todo» con red puede haber cosas de fuera: el aviso habla solo de la biblioteca.
+        assertEquals("No hay nada con «sol» en la biblioteca.", vacio.libraryEmptyText)
+        assertEquals("No hay nada con «sol» en la biblioteca.", vacio.copy(externalSearching = true).libraryEmptyText)
+        // Donde solo se ve la biblioteca, el de siempre.
+        assertEquals("No hay resultados para «sol».", vacio.copy(scope = SearchScope.LIBRARY).libraryEmptyText)
+        assertEquals("No hay resultados para «sol».", vacio.copy(offline = true).libraryEmptyText)
+        assertEquals("No hay resultados para «s».", vacio.copy(query = "s").libraryEmptyText)
+        // Sin aviso: en «Fuera», buscando, con error, en blanco o con resultados.
+        assertEquals(null, vacio.copy(scope = SearchScope.OUTSIDE).libraryEmptyText)
+        assertEquals(null, vacio.copy(searching = true).libraryEmptyText)
+        assertEquals(null, vacio.copy(error = "No se ha podido buscar.").libraryEmptyText)
+        assertEquals(null, vacio.copy(query = "  ").libraryEmptyText)
+        assertEquals(null, vacio.copy(result = SearchResult(people = listOf(Person("u2", "Ana")))).libraryEmptyText)
+        // En «Fuera» sin red se busca en lo descargado: vuelve el aviso.
+        assertEquals("No hay resultados para «sol».", vacio.copy(scope = SearchScope.OUTSIDE, offline = true).libraryEmptyText)
     }
 
     @Test

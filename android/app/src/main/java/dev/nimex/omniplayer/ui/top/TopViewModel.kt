@@ -56,7 +56,8 @@ class TopViewModel(
 
     fun setRange(range: String) {
         if (range == _state.value.range && !_state.value.offline) return
-        _state.update { it.copy(range = range) }
+        // Se vacía a la vez: mientras carga no se ve lo del otro rango.
+        _state.update { it.copy(range = range, artists = emptyList(), tracks = emptyList()) }
         load()
     }
 
