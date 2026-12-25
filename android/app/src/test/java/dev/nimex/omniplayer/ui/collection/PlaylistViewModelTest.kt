@@ -322,4 +322,93 @@ class PlaylistViewModelTest {
         assertTrue(vm.state.value.entries.isEmpty())
         assertFalse(vm.state.value.editable)
     }
+
+    // --- Canciones añadidas desde otra pantalla ---
+
+    @Test
+    fun cancionesAnadidasDesdeOtraPantallaAparecenEnLaListaAbierta() = runBlocking {
+        api.playlistDetail = detail3()
+        val vm = editVm()
+        val loads = api.calls.count { it == "playlist:pl1" }
+        playlists.addTracks("pl1", "Lista pl1", listOf(track("t4")))
+        assertEquals(listOf(1L, 2L, 3L, 4L), ids(vm))
+        assertEquals(listOf("t1", "t2", "t3", "t4"), vm.state.value.tracks.map { it.id })
+        // Basta la respuesta del servidor: no hace falta volver a leer.
+        assertEquals(loads, api.calls.count { it == "playlist:pl1" })
+        // Y la siguiente orden lleva todas las entradas.
+        vm.moveBy(0, 1)
+        assertEquals("reorderPlaylist:pl1:2,1,3,4", api.calls.last { it.startsWith("reorderPlaylist") })
+    }
+
+    @Test
+    fun cancionesAnadidasConUnaEdicionEnVueloSeLeenAlTerminar() = runBlocking {
+        api.playlistDetail = detail3()
+        val vm = editVm()
+        val gate = CompletableDeferred<Unit>()
+        api.reorderGates += gate
+        vm.moveBy(0, 1)            // 2,1,3: en vuelo
+        playlists.addTracks("pl1", "Lista pl1", listOf(track("t4")))
+        val loads = api.calls.count { it == "playlist:pl1" }
+        gate.complete(Unit)
+        assertEquals(loads + 1, api.calls.count { it == "playlist:pl1" })
+        assertEquals(listOf(2L, 1L, 3L, 4L), ids(vm))
+    }
+
+    @Test
+    fun cancionesAnadidasMientrasSeArrastraSeLeenAlSoltar() = runBlocking {
+        api.playlistDetail = detail3()
+        val vm = editVm()
+        vm.move(0, 1)              // arrastre sin soltar: 2,1,3
+        playlists.addTracks("pl1", "Lista pl1", listOf(track("t4")))
+        assertEquals(listOf(2L, 1L, 3L), ids(vm))
+        vm.move(1, 0)              // vuelve donde estaba: al soltar no hay orden que mandar
+        val loads = api.calls.count { it == "playlist:pl1" }
+        vm.commitOrder()           // pero la lista del servidor ha cambiado: se relee
+        assertEquals(loads + 1, api.calls.count { it == "playlist:pl1" })
+        assertTrue(4L in ids(vm))
+    }
+
+    @Test
+    fun cancionesAnadidasAOtraListaNoTocanLaAbierta() = runBlocking {
+        api.playlistDetail = detail3()
+        val vm = editVm()
+        api.playlistDetail = api.playlistDetail!!.copy(id = "pl9")
+        val loads = api.calls.count { it == "playlist:pl1" }
+        playlists.addTracks("pl9", "Otra", listOf(track("t4")))
+        assertEquals(listOf(1L, 2L, 3L), ids(vm))
+        assertEquals(loads, api.calls.count { it == "playlist:pl1" })
+    }
+
+    // --- La lectura de reserva no pisa lo que se está editando ---
+
+    @Test
+    fun laLecturaDeReservaNoPisaUnArrastre() {
+        api.playlistDetail = detail3()
+        val vm = editVm()
+        vm.move(0, 2)              // arrastre sin soltar: 2,3,1
+        api.failingOn += "playlist"
+        vm.load()
+        assertEquals(listOf(2L, 3L, 1L), ids(vm))
+        assertFalse(vm.state.value.cached)
+        assertTrue(vm.state.value.editable)
+    }
+
+    @Test
+    fun laLecturaDeReservaNoPisaUnaEdicionEnVuelo() {
+        api.playlistDetail = detail3()
+        val offline = FakeOffline().also { it.tracksFlow.value = listOf(track("t1")) }
+        val vm = CollectionViewModel(
+            CollectionKind.PLAYLIST, "pl1", api, net, offline, downloads, likes, messages,
+            myId = "u1", playlists = playlists,
+        )
+        val gate = CompletableDeferred<Unit>()
+        api.reorderGates += gate
+        vm.moveBy(0, 1)            // 2,1,3: en vuelo
+        api.failingOn += "playlist"
+        vm.load()
+        assertEquals(listOf(2L, 1L, 3L), ids(vm))
+        assertFalse(vm.state.value.cached)
+        gate.complete(Unit)
+        assertEquals(listOf(2L, 1L, 3L), ids(vm))
+    }
 }

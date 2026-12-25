@@ -205,7 +205,8 @@ class FakeDownloads : DownloadControls {
         owners[key] = ownerName
         marked.value = marked.value + key
     }
-    override suspend fun unmark(key: String) { unmarks += key; marked.value = marked.value - key }
+    var failingUnmark = false
+    override suspend fun unmark(key: String) { if (failingUnmark) throw IOException("Sin red"); unmarks += key; marked.value = marked.value - key }
     override suspend fun removeAll() { marked.value = emptySet() }
     val refreshes = mutableListOf<String>()
     override suspend fun refreshIfMarked(key: String) { refreshes += key }

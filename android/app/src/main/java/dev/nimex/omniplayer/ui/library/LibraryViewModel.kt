@@ -80,8 +80,6 @@ class LibraryViewModel(
         creating = true
         viewModelScope.launch {
             try {
-                // El nombre sale de las listas que ya hay, así que se leen antes de crear.
-                playlists.refresh()
                 playlists.create()?.let { onCreated(it.id) }
             } finally {
                 creating = false

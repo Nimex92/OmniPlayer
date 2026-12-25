@@ -8,7 +8,10 @@ import dev.nimex.omniplayer.ui.FakeDownloads
 import dev.nimex.omniplayer.ui.FakeLibraryApi
 import dev.nimex.omniplayer.ui.Messages
 import dev.nimex.omniplayer.ui.track
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.yield
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -69,5 +72,41 @@ class PlaylistsTest {
         api.failure = ApiException(400, "El nombre es demasiado largo.")
         assertNull(playlists.create("x"))
         assertEquals("El nombre es demasiado largo.", messages.flow.first())
+    }
+
+    @Test
+    fun crearSinNombreTrasArranqueEnFrioNoRepiteNombre() = runBlocking {
+        api.myLists = listOf(lista("Mi lista n.º 1"))
+        // `mine` aún está vacía: sin leer antes saldría «Mi lista n.º 1», que ya existe.
+        assertEquals("Mi lista n.º 2", playlists.create()?.name)
+    }
+
+    @Test
+    fun anadirAvisaALasPantallasAbiertasConLaListaCompleta() = runBlocking {
+        api.playlistDetail = detail()
+        var got: PlaylistDetail? = null
+        val job = launch(start = CoroutineStart.UNDISPATCHED) { got = playlists.changed.first() }
+        playlists.addTracks("pl1", "L", listOf(track("t2")))
+        yield()
+        assertEquals(listOf(1L, 2L), got?.entries?.map { it.id })
+        job.cancel()
+    }
+
+    @Test
+    fun siFallaAnadirNoAvisa() = runBlocking {
+        api.playlistDetail = detail()
+        api.failingOn += "addToPlaylist"
+        var got: PlaylistDetail? = null
+        val job = launch(start = CoroutineStart.UNDISPATCHED) { got = playlists.changed.first() }
+        assertNull(playlists.addTracks("pl1", "L", listOf(track("t2"))))
+        assertNull(got)
+        job.cancel()
+    }
+
+    @Test
+    fun borrarAunqueFalleQuitarLaDescargaVaBien() = runBlocking {
+        downloads.failingUnmark = true
+        assertTrue(playlists.delete("pl1"))
+        assertEquals("Lista borrada", messages.flow.first())
     }
 }

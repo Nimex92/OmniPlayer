@@ -8,8 +8,11 @@ import dev.nimex.omniplayer.api.Track
 import dev.nimex.omniplayer.downloads.DownloadControls
 import dev.nimex.omniplayer.ui.Messages
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 /** «Mi lista n.º N», con el primer N libre empezando por `existentes + 1`. */
@@ -34,6 +37,11 @@ class Playlists(
     /** Mis listas, como las dejó la última lectura. */
     val mine: StateFlow<List<Playlist>> = _mine.asStateFlow()
 
+    private val _changed = MutableSharedFlow<PlaylistDetail>(extraBufferCapacity = 16)
+
+    /** La lista, completa, tras añadirle canciones: una pantalla abierta de esa lista se pone al día. */
+    val changed: SharedFlow<PlaylistDetail> = _changed.asSharedFlow()
+
     /** Vuelve a leer mis listas; sin red se queda con las que había. */
     suspend fun refresh() {
         try {
@@ -47,6 +55,8 @@ class Playlists(
 
     /** Crea una lista; sin [name] usa el siguiente «Mi lista n.º N». */
     suspend fun create(name: String? = null): Playlist? {
+        // El nombre sale de las listas que ya hay: se leen antes (así tampoco se repite tras un arranque en frío).
+        if (name == null) refresh()
         val created = run { api.createPlaylist(name ?: nextPlaylistName(_mine.value)) } ?: return null
         refresh()
         return created
@@ -55,6 +65,7 @@ class Playlists(
     suspend fun addTracks(id: String, name: String, tracks: List<Track>): PlaylistDetail? {
         val detail = run { api.addToPlaylist(id, tracks.map { it.id }) } ?: return null
         messages.show(if (tracks.size == 1) "Añadida a «$name»" else "Añadidas ${tracks.size} canciones a «$name»")
+        _changed.tryEmit(detail)
         afterEdit(id)
         return detail
     }
@@ -80,7 +91,13 @@ class Playlists(
 
     suspend fun delete(id: String): Boolean {
         run { api.deletePlaylist(id) } ?: return false
-        downloads.unmark("playlist:$id")
+        try {
+            downloads.unmark("playlist:$id")
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // La lista ya está borrada: la copia descargada se limpiará en la siguiente sincronización.
+        }
         messages.show("Lista borrada")
         refresh()
         return true

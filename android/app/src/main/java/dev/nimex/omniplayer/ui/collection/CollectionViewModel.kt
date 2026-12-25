@@ -118,6 +118,9 @@ class CollectionViewModel(
     private val queue = ArrayDeque<Edit>()
     private var running = false
 
+    /** Llegó una lista nueva del servidor mientras había ediciones o una lectura en curso: se vuelve a leer al terminar. */
+    private var pendingReload = false
+
     val downloadedIds: StateFlow<Set<String>> =
         offline.doneIds.stateIn(viewModelScope, SharingStarted.Eagerly, emptySet())
 
@@ -134,55 +137,88 @@ class CollectionViewModel(
                     }
                 }
         }
+        if (kind == CollectionKind.PLAYLIST && playlists != null) {
+            viewModelScope.launch {
+                playlists.changed.collect { if (it.id == id) onAddedElsewhere(it) }
+            }
+        }
         load()
+    }
+
+    /** Se han añadido canciones a esta lista desde otra pantalla: si no hay nada en curso se aplica, si no se relee al terminar. */
+    private fun onAddedElsewhere(p: PlaylistDetail) {
+        if (running || queue.isNotEmpty() || dragging || _state.value.loading) {
+            pendingReload = true
+            return
+        }
+        // Una lectura anterior que aún no haya vuelto sería vieja.
+        editVersion++
+        applyDetail(p)
+    }
+
+    private fun reloadIfPending() {
+        if (pendingReload && !running && queue.isEmpty() && !dragging) {
+            pendingReload = false
+            load()
+        }
     }
 
     fun load() {
         viewModelScope.launch {
-            val online = connectivity.online.value
-            val version = editVersion
-            _state.update { it.copy(loading = true, error = null, offline = !online) }
-            val loaded = if (online) attempt { fetch() } else null
-            if (loaded != null) {
-                // Si hubo ediciones mientras se leía, la lectura puede ser vieja: no se aplica.
-                if (version != editVersion || running || queue.isNotEmpty()) {
-                    _state.update { it.copy(loading = false) }
-                    return@launch
-                }
-                sentOrder = loaded.entries.map { it.id }
-                _state.update {
-                    val base = loaded.copy(loading = false, download = it.download, label = it.label)
-                    if (dragging) base.copy(entries = it.entries, tracks = it.tracks) else base
-                }
-                return@launch
+            doLoad()
+            reloadIfPending()
+        }
+    }
+
+    private suspend fun doLoad() {
+        val online = connectivity.online.value
+        val version = editVersion
+        _state.update { it.copy(loading = true, error = null, offline = !online) }
+        val loaded = if (online) attempt { fetch() } else null
+        if (loaded != null) {
+            // Si hubo ediciones mientras se leía, la lectura puede ser vieja: no se aplica.
+            if (version != editVersion || running || queue.isNotEmpty()) {
+                _state.update { it.copy(loading = false) }
+                return
             }
-            // Sin red (o el servidor no responde): lo descargado de esta colección.
-            val tracks = attempt { offline.tracksOf(key) }.orEmpty()
-            val stored = attempt { offline.collections.first().firstOrNull { it.key == key } }
-            val title = stored?.title
-            val ownerName = stored?.ownerName
+            sentOrder = loaded.entries.map { it.id }
             _state.update {
-                it.copy(
-                    loading = false,
-                    offline = !online,
-                    title = title ?: it.title.ifEmpty { tracks.firstOrNull()?.album.orEmpty() },
-                    subtitle = countLabel(tracks.size),
-                    coverTrackId = it.coverTrackId ?: tracks.firstOrNull { t -> t.hasCover }?.id,
-                    tracks = tracks,
-                    // Lo que había en pantalla (quizá un orden que el servidor rechazó) ya no vale.
-                    entries = emptyList(),
-                    cached = true,
-                    isPlaylist = kind == CollectionKind.PLAYLIST,
-                    // Sin red no se sabe el id del dueño: solo se muestra su nombre.
-                    owner = ownerName?.let { n -> PlaylistOwner("", n) },
-                    mine = ownerName == null,
-                    error = when {
-                        tracks.isNotEmpty() -> null
-                        online -> "No se ha podido cargar."
-                        else -> "Sin conexión: esto no está descargado."
-                    },
-                )
+                val base = loaded.copy(loading = false, download = it.download, label = it.label)
+                if (dragging) base.copy(entries = it.entries, tracks = it.tracks) else base
             }
+            return
+        }
+        // Sin red (o el servidor no responde): lo descargado de esta colección.
+        val tracks = attempt { offline.tracksOf(key) }.orEmpty()
+        val stored = attempt { offline.collections.first().firstOrNull { it.key == key } }
+        // Mismas guardas que con lo leído: si hubo ediciones o se está arrastrando, esto ya es viejo.
+        if (version != editVersion || running || queue.isNotEmpty() || dragging) {
+            _state.update { it.copy(loading = false) }
+            return
+        }
+        val title = stored?.title
+        val ownerName = stored?.ownerName
+        _state.update {
+            it.copy(
+                loading = false,
+                offline = !online,
+                title = title ?: it.title.ifEmpty { tracks.firstOrNull()?.album.orEmpty() },
+                subtitle = countLabel(tracks.size),
+                coverTrackId = it.coverTrackId ?: tracks.firstOrNull { t -> t.hasCover }?.id,
+                tracks = tracks,
+                // Lo que había en pantalla (quizá un orden que el servidor rechazó) ya no vale.
+                entries = emptyList(),
+                cached = true,
+                isPlaylist = kind == CollectionKind.PLAYLIST,
+                // Sin red no se sabe el id del dueño: solo se muestra su nombre.
+                owner = ownerName?.let { n -> PlaylistOwner("", n) },
+                mine = ownerName == null,
+                error = when {
+                    tracks.isNotEmpty() -> null
+                    online -> "No se ha podido cargar."
+                    else -> "Sin conexión: esto no está descargado."
+                },
+            )
         }
     }
 
@@ -240,7 +276,7 @@ class CollectionViewModel(
         if (!dragging) return
         dragging = false
         val ids = _state.value.entries.map { it.id }
-        if (ids == sentOrder) return
+        if (ids == sentOrder) { reloadIfPending(); return }
         sentOrder = ids
         enqueue(Edit(reorder = true) { playlists?.reorder(id!!, ids) })
     }
@@ -290,11 +326,13 @@ class CollectionViewModel(
                 running = false
             }
             if (failed) {
+                pendingReload = false
                 // El servidor no tiene lo que se ve: vuelve a leerlo (Playlists ya ha avisado).
                 sentOrder = null
                 load()
-            } else if (last != null && !dragging) {
-                applyDetail(last)
+            } else {
+                if (last != null && !dragging) applyDetail(last)
+                reloadIfPending()
             }
         }
     }

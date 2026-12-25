@@ -547,8 +547,8 @@ class ScreensTest {
     fun listaMiaTieneAsasYMenuDeCabecera() {
         abrirLista(listaDe(null))
         waitFor("Canción t1")
-        compose.onNodeWithContentDescription("Mover Canción t1").assertExists()
-        compose.onNodeWithContentDescription("Mover Canción t3").assertExists()
+        compose.onNodeWithTag("asa-1", useUnmergedTree = true).assertExists()
+        compose.onNodeWithTag("asa-3", useUnmergedTree = true).assertExists()
         compose.onNodeWithContentDescription("Más opciones de la lista").performClick()
         compose.onNodeWithText("Cambiar nombre").assertExists()
         compose.onNodeWithText("Borrar lista").assertExists()
@@ -575,7 +575,7 @@ class ScreensTest {
     fun listaAjenaNoTieneAsas() {
         abrirLista(listaDe(PlaylistOwner("u2", "Ana")))
         waitFor("Canción t1")
-        compose.onAllNodes(hasContentDescription("Mover Canción t1")).assertCountEquals(0)
+        compose.onAllNodes(hasTestTag("asa-1"), useUnmergedTree = true).assertCountEquals(0)
         compose.onAllNodes(hasContentDescription("Más opciones de la lista")).assertCountEquals(0)
     }
 
@@ -584,8 +584,40 @@ class ScreensTest {
         val api = listaDe(null)
         abrirLista(api, FakeConnectivity(false))
         compose.waitUntil(5_000) { compose.onAllNodes(hasText("Sin conexión", substring = true)).fetchSemanticsNodes().isNotEmpty() }
-        compose.onAllNodes(hasContentDescription("Mover Canción t1")).assertCountEquals(0)
+        compose.onAllNodes(hasTestTag("asa-1"), useUnmergedTree = true).assertCountEquals(0)
         compose.onAllNodes(hasContentDescription("Más opciones de la lista")).assertCountEquals(0)
+    }
+
+    @Test
+    fun siCaeLaRedDespuesDeCargarSeQuitanAsasYOpcionesDeEdicion() {
+        val conexion = FakeConnectivity(true)
+        abrirLista(listaDe(null), conexion)
+        waitFor("Canción t1")
+        compose.onNodeWithTag("asa-1", useUnmergedTree = true).assertExists()
+        compose.onNodeWithContentDescription("Más opciones de la lista").assertExists()
+        conexion.online.value = false
+        compose.waitForIdle()
+        compose.onAllNodes(hasTestTag("asa-1"), useUnmergedTree = true).assertCountEquals(0)
+        compose.onAllNodes(hasContentDescription("Más opciones de la lista")).assertCountEquals(0)
+        compose.onAllNodes(hasText("Cambiar nombre")).assertCountEquals(0)
+        compose.onAllNodes(hasText("Quitar de esta lista")).assertCountEquals(0)
+    }
+
+    @Test
+    fun siCaeLaRedDespuesDeCargarUnAlbumNoOfreceAnadirAUnaLista() {
+        val conexion = FakeConnectivity(true)
+        compose.setContent {
+            OmniTheme {
+                androidx.compose.runtime.CompositionLocalProvider(LocalDeps provides deps(FakeLibraryApi(), conexion)) {
+                    dev.nimex.omniplayer.ui.album.AlbumScreen("al1", {}, {})
+                }
+            }
+        }
+        waitFor("Canción t1")
+        compose.onNodeWithContentDescription("Más opciones del álbum").assertExists()
+        conexion.online.value = false
+        compose.waitForIdle()
+        compose.onAllNodes(hasContentDescription("Más opciones del álbum")).assertCountEquals(0)
     }
 
     @Test

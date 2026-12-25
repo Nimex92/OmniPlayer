@@ -27,8 +27,8 @@ import androidx.core.content.ContextCompat
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import dev.nimex.omniplayer.AppGraph
+import dev.nimex.omniplayer.api.ApiException
 import dev.nimex.omniplayer.api.User
-import dev.nimex.omniplayer.playlists.Playlists
 import dev.nimex.omniplayer.session.SessionState
 import dev.nimex.omniplayer.ui.components.OmniIcons
 import dev.nimex.omniplayer.ui.login.serverLabel
@@ -115,11 +115,15 @@ fun OmniRoot(graph: AppGraph, player: PlayerConnection, user: User) {
                         graph.api.radio(t.id)
                     } catch (e: CancellationException) {
                         throw e
+                    } catch (e: ApiException) {
+                        graph.messages.show(e.message ?: "No se ha podido poner la radio. Comprueba la conexión.")
+                        return@launch
                     } catch (e: Exception) {
-                        graph.messages.show(Playlists.NETWORK_FAILURE)
+                        graph.messages.show("No se ha podido poner la radio. Comprueba la conexión.")
                         return@launch
                     }
-                    if (tracks.isNotEmpty()) play(tracks, 0, false, true)
+                    if (tracks.isEmpty()) graph.messages.show("No hay canciones para esta radio.")
+                    else play(tracks, 0, false, true)
                 }
             },
             appScope = graph.appScope,

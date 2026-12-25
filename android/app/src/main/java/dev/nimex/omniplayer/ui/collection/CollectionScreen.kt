@@ -20,7 +20,10 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Icon
 import androidx.compose.ui.semantics.CustomAccessibilityAction
-import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.semantics.testTag
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import dev.nimex.omniplayer.api.Track
@@ -91,12 +94,16 @@ fun CollectionScreen(
         if (a >= 0 && b >= 0) vm.move(a, b)
     }
 
+    // `s.editable` se calcula al cargar: si la conexión cae después, nada que cambie el servidor sigue a la vista.
+    val canEdit = s.editable && online
+    val haptic = LocalHapticFeedback.current
+
     val headerOptions: List<MenuOption> = when {
-        s.editable -> listOf(
+        canEdit -> listOf(
             MenuOption("Cambiar nombre", OmniIcons.Edit) { renaming = true },
             MenuOption("Borrar lista", OmniIcons.Delete, danger = true) { confirmDelete = true },
         )
-        kind == CollectionKind.ALBUM && !s.offline && !s.cached -> buildList {
+        kind == CollectionKind.ALBUM && online && !s.offline && !s.cached -> buildList {
             if (s.tracks.isNotEmpty()) add(MenuOption("Añadir a una lista", OmniIcons.PlaylistAdd) { addingAlbum = true })
             s.artistId?.let { a -> add(MenuOption("Ir al artista", OmniIcons.Artist) { onOpenArtist(a) }) }
         }
@@ -174,9 +181,9 @@ fun CollectionScreen(
                 // Las filas de una lista se identifican por su entrada: una canción puede estar dos veces.
                 itemsIndexed(s.entries, key = { _, e -> e.id }) { i, e ->
                     val last = i == s.entries.lastIndex
-                    ReorderableItem(reorder, key = e.id, enabled = s.editable) { dragging ->
+                    ReorderableItem(reorder, key = e.id, enabled = canEdit) { dragging ->
                         val bg = if (dragging) Modifier.background(OmniColors.Plum2) else Modifier
-                        if (!s.editable) {
+                        if (!canEdit) {
                             Line(i, e.track, bg)
                         } else {
                             Line(
@@ -197,8 +204,12 @@ fun CollectionScreen(
                                     Box(
                                         Modifier
                                             .size(48.dp)
-                                            .draggableHandle(onDragStopped = { vm.commitOrder() })
-                                            .semantics { contentDescription = "Mover ${e.track.title}" },
+                                            .draggableHandle(
+                                                onDragStarted = { haptic.performHapticFeedback(HapticFeedbackType.LongPress) },
+                                                onDragStopped = { vm.commitOrder() },
+                                            )
+                                            // Mover ya está en las acciones de la fila (Subir/Bajar): el asa no se lee aparte.
+                                            .clearAndSetSemantics { testTag = "asa-${e.id}" },
                                         contentAlignment = Alignment.Center,
                                     ) { Icon(OmniIcons.DragHandle, contentDescription = null, tint = OmniColors.Haze) }
                                 },
