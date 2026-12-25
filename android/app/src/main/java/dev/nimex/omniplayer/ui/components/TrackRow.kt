@@ -23,6 +23,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -30,8 +31,8 @@ import dev.nimex.omniplayer.api.Track
 import dev.nimex.omniplayer.ui.theme.OmniColors
 
 /**
- * Una canción de una lista: portada (o número), título, artista, ♥ y el menú con «Descargar esta canción».
- * [onDownload] null: sin la opción del menú.
+ * Una canción de una lista: portada (o número), título, artista, ♥ y el menú «⋯».
+ * El menú empieza por «Añadir a lista» si [addToPlaylist] y sigue con [options]; sin ninguna, no hay «⋯».
  */
 @Composable
 fun TrackRow(
@@ -41,11 +42,13 @@ fun TrackRow(
     current: Boolean,
     onClick: () -> Unit,
     onLike: () -> Unit,
-    onDownload: (() -> Unit)?,
+    options: List<MenuOption>,
+    addToPlaylist: Boolean,
     modifier: Modifier = Modifier,
     number: Int? = null,
 ) {
     var menu by remember { mutableStateOf(false) }
+    var sheet by remember { mutableStateOf(false) }
     Row(
         modifier
             .fillMaxWidth()
@@ -97,23 +100,36 @@ fun TrackRow(
                 tint = if (liked) OmniColors.Orchid else OmniColors.Haze,
             )
         }
-        if (onDownload != null) {
+        if (addToPlaylist || options.isNotEmpty()) {
             Box {
                 IconButton(onClick = { menu = true }) {
                     Icon(OmniIcons.More, contentDescription = "Más opciones de ${track.title}", tint = OmniColors.Haze)
                 }
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                    DropdownMenuItem(
-                        text = { Text(if (downloaded) "Ya está descargada" else "Descargar esta canción") },
-                        enabled = !downloaded,
-                        leadingIcon = { Icon(OmniIcons.Download, contentDescription = null) },
-                        onClick = {
-                            menu = false
-                            onDownload()
-                        },
-                    )
+                    if (addToPlaylist) {
+                        DropdownMenuItem(
+                            text = { Text("Añadir a lista") },
+                            leadingIcon = { Icon(OmniIcons.PlaylistAdd, contentDescription = null) },
+                            onClick = {
+                                menu = false
+                                sheet = true
+                            },
+                        )
+                    }
+                    options.forEach { o ->
+                        DropdownMenuItem(
+                            text = { Text(o.label, color = if (o.danger) OmniColors.Orchid else Color.Unspecified) },
+                            enabled = o.enabled,
+                            leadingIcon = { Icon(o.icon, contentDescription = null) },
+                            onClick = {
+                                menu = false
+                                o.onClick()
+                            },
+                        )
+                    }
                 }
             }
         }
     }
+    if (sheet) AddToPlaylistSheet(listOf(track), onDismiss = { sheet = false })
 }

@@ -5,4 +5,5 @@ import dev.nimex.omniplayer.ui.collection.CollectionKind
 import dev.nimex.omniplayer.ui.collection.CollectionScreen
 
 @Composable
-fun AlbumScreen(id: String, onBack: () -> Unit) = CollectionScreen(CollectionKind.ALBUM, id, onBack)
+fun AlbumScreen(id: String, onBack: () -> Unit, onOpenArtist: (String) -> Unit) =
+    CollectionScreen(CollectionKind.ALBUM, id, onBack, onOpenArtist = onOpenArtist)

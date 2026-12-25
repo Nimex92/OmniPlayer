@@ -40,6 +40,9 @@ import dev.nimex.omniplayer.ui.components.OfflineBanner
 import dev.nimex.omniplayer.ui.components.OmniIcons
 import dev.nimex.omniplayer.ui.components.SectionTitle
 import dev.nimex.omniplayer.ui.components.TrackRow
+import dev.nimex.omniplayer.ui.components.trackOptions
+import dev.nimex.omniplayer.ui.collection.downloadSingleTrack
+import kotlinx.coroutines.launch
 import dev.nimex.omniplayer.ui.components.shelf
 import dev.nimex.omniplayer.ui.theme.OmniColors
 
@@ -56,6 +59,7 @@ fun SearchScreen(
     val liked by deps.likes.liked.collectAsStateWithLifecycle()
     val done by deps.offline.doneIds.collectAsStateWithLifecycle(emptySet())
     val now by deps.player.nowPlaying.collectAsStateWithLifecycle()
+    val online by deps.connectivity.online.collectAsStateWithLifecycle()
     val tracks = s.result.tracks
     val people = s.result.people
     val lists = s.result.playlists
@@ -117,7 +121,11 @@ fun SearchScreen(
                 current = now.track?.id == t.id,
                 onClick = { deps.play(tracks, i, false, true) },
                 onLike = { deps.likeToggle(t.id, t.id !in liked) },
-                onDownload = null,
+                options = trackOptions(
+                    t, online, t.id in done, deps.radio, onOpenAlbum, onOpenArtist,
+                    onDownload = { tr -> deps.appScope.launch { downloadSingleTrack(deps.downloads, deps.messages, tr) } },
+                ),
+                addToPlaylist = online,
             )
         }
         item(key = "fin") { Spacer(Modifier.padding(12.dp)) }

@@ -208,7 +208,7 @@ class ScreensTest {
         controls: PlayerControls = player,
     ) = UiDeps(
         api = api, connectivity = connectivity, offline = offline, downloads = downloads, likes = likes,
-        playlists = dev.nimex.omniplayer.playlists.Playlists(library, downloads, messages),
+        playlists = dev.nimex.omniplayer.playlists.Playlists(api, downloads, messages),
         messages = messages, player = controls, coverUrl = ::coverFile,
         play = { tracks, start, shuffle, _ -> controls.playQueue(tracks, start, shuffle) },
         likeToggle = { _, _ -> }, radio = {}, appScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Unconfined),
@@ -280,6 +280,24 @@ class ScreensTest {
         compose.onAllNodes(hasText("Tu cuenta")).assertCountEquals(0)
         compose.onAllNodes(hasText("Cerrar sesión")).assertCountEquals(0)
         shot("descargas")
+    }
+
+    @Test
+    fun anadirALaPrimeraListaCreaUna() {
+        val fake = FakeLibraryApi()
+        compose.setContent { OmniTheme { OmniShell(deps(fake), userName = "Lucía Prieto") } }
+        waitFor("Álbum al1")
+        compose.onNodeWithText("Álbum al1").performClick()
+        waitFor("Canción t1")
+        compose.onAllNodes(hasContentDescription("Más opciones de Canción t1"))[0].performClick()
+        compose.onNodeWithText("Añadir a lista").performClick()
+        waitFor("Nueva lista")
+        compose.onNodeWithText("Nueva lista").performClick()
+        compose.waitUntil(5_000) { fake.calls.any { it.startsWith("addToPlaylist:") } }
+        assertEquals(
+            listOf("createPlaylist:Mi lista n.º 1", "addToPlaylist:new1:t1"),
+            fake.calls.filter { it.startsWith("createPlaylist") || it.startsWith("addToPlaylist") },
+        )
     }
 
     @Test

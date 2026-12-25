@@ -35,11 +35,19 @@ import dev.nimex.omniplayer.ui.components.ErrorBox
 import dev.nimex.omniplayer.ui.components.Loading
 import dev.nimex.omniplayer.ui.components.OfflineBanner
 import dev.nimex.omniplayer.ui.components.TrackRow
+import dev.nimex.omniplayer.ui.components.trackOptions
 import dev.nimex.omniplayer.ui.theme.OmniColors
 
 /** Álbum, lista o «Tus me gusta». */
 @Composable
-fun CollectionScreen(kind: CollectionKind, id: String?, onBack: () -> Unit, onOpenUser: (String) -> Unit = {}) {
+fun CollectionScreen(
+    kind: CollectionKind,
+    id: String?,
+    onBack: () -> Unit,
+    onOpenUser: (String) -> Unit = {},
+    onOpenAlbum: (String) -> Unit = {},
+    onOpenArtist: (String) -> Unit = {},
+) {
     val deps = LocalDeps.current
     val vm: CollectionViewModel = viewModel {
         CollectionViewModel(kind, id, deps.api, deps.connectivity, deps.offline, deps.downloads, deps.likes, deps.messages,
@@ -50,6 +58,7 @@ fun CollectionScreen(kind: CollectionKind, id: String?, onBack: () -> Unit, onOp
     val liked by vm.liked.collectAsStateWithLifecycle()
     val done by vm.downloadedIds.collectAsStateWithLifecycle()
     val now by deps.player.nowPlaying.collectAsStateWithLifecycle()
+    val online by deps.connectivity.online.collectAsStateWithLifecycle()
     var confirmRemove by rememberSaveable { mutableStateOf(false) }
     var confirmPublic by rememberSaveable { mutableStateOf(false) }
     val isPlaylist = kind == CollectionKind.PLAYLIST
@@ -107,7 +116,13 @@ fun CollectionScreen(kind: CollectionKind, id: String?, onBack: () -> Unit, onOp
                     current = now.track?.id == t.id,
                     onClick = { deps.play(s.tracks, i, false, true) },
                     onLike = { vm.toggleLike(t) },
-                    onDownload = { vm.downloadTrack(t) },
+                    options = trackOptions(
+                        t, online, t.id in done, deps.radio,
+                        onOpenAlbum = onOpenAlbum.takeIf { kind != CollectionKind.ALBUM },
+                        onOpenArtist = onOpenArtist,
+                        onDownload = vm::downloadTrack,
+                    ),
+                    addToPlaylist = online,
                     number = if (kind == CollectionKind.ALBUM) t.trackNo ?: (i + 1) else null,
                 )
             }

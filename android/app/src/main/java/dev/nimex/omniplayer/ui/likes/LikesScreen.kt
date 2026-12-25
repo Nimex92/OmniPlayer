@@ -5,4 +5,5 @@ import dev.nimex.omniplayer.ui.collection.CollectionKind
 import dev.nimex.omniplayer.ui.collection.CollectionScreen
 
 @Composable
-fun LikesScreen(onBack: () -> Unit) = CollectionScreen(CollectionKind.LIKES, null, onBack)
+fun LikesScreen(onBack: () -> Unit, onOpenAlbum: (String) -> Unit, onOpenArtist: (String) -> Unit) =
+    CollectionScreen(CollectionKind.LIKES, null, onBack, onOpenAlbum = onOpenAlbum, onOpenArtist = onOpenArtist)

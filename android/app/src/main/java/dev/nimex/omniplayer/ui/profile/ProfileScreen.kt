@@ -47,11 +47,19 @@ import dev.nimex.omniplayer.ui.components.LogoutConfirmDialog
 import dev.nimex.omniplayer.ui.components.OfflineBanner
 import dev.nimex.omniplayer.ui.components.SectionTitle
 import dev.nimex.omniplayer.ui.components.TrackRow
+import dev.nimex.omniplayer.ui.components.trackOptions
+import dev.nimex.omniplayer.ui.collection.downloadSingleTrack
+import kotlinx.coroutines.launch
 import dev.nimex.omniplayer.ui.theme.OmniColors
 
 /** Tu perfil. Sin red enseña la cuenta guardada y deja cerrar sesión igual. */
 @Composable
-fun ProfileScreen(onBack: () -> Unit, onOpenArtist: (String) -> Unit, onOpenPlaylist: (String) -> Unit) {
+fun ProfileScreen(
+    onBack: () -> Unit,
+    onOpenAlbum: (String) -> Unit,
+    onOpenArtist: (String) -> Unit,
+    onOpenPlaylist: (String) -> Unit,
+) {
     val deps = LocalDeps.current
     val vm: ProfileViewModel = viewModel {
         ProfileViewModel(deps.api, deps.connectivity, deps.messages, deps.onProfileChanged)
@@ -60,6 +68,8 @@ fun ProfileScreen(onBack: () -> Unit, onOpenArtist: (String) -> Unit, onOpenPlay
     val account by deps.account.collectAsStateWithLifecycle()
     val liked by deps.likes.liked.collectAsStateWithLifecycle()
     val now by deps.player.nowPlaying.collectAsStateWithLifecycle()
+    val online by deps.connectivity.online.collectAsStateWithLifecycle()
+    val done by deps.offline.doneIds.collectAsStateWithLifecycle(emptySet())
     val summary by deps.downloads.progress.collectAsStateWithLifecycle(DownloadSummary(0, 0, 0, 0))
     var editing by rememberSaveable { mutableStateOf(false) }
     var confirmLogout by rememberSaveable { mutableStateOf(false) }
@@ -123,11 +133,15 @@ fun ProfileScreen(onBack: () -> Unit, onOpenArtist: (String) -> Unit, onOpenPlay
                     TrackRow(
                         track = t,
                         liked = t.id in liked,
-                        downloaded = false,
+                        downloaded = t.id in done,
                         current = now.track?.id == t.id,
                         onClick = { deps.play(s.topTracks, i, false, true) },
                         onLike = { deps.likeToggle(t.id, t.id !in liked) },
-                        onDownload = null,
+                        options = trackOptions(
+                            t, online, t.id in done, deps.radio, onOpenAlbum, onOpenArtist,
+                            onDownload = { tr -> deps.appScope.launch { downloadSingleTrack(deps.downloads, deps.messages, tr) } },
+                        ),
+                        addToPlaylist = online,
                     )
                 }
             }

@@ -22,6 +22,7 @@ import dev.nimex.omniplayer.ui.components.OfflineBanner
 import dev.nimex.omniplayer.ui.components.SectionTitle
 import dev.nimex.omniplayer.ui.components.TrackRow
 import dev.nimex.omniplayer.ui.components.shelf
+import dev.nimex.omniplayer.ui.components.trackOptions
 
 @Composable
 fun ArtistScreen(id: String, onBack: () -> Unit, onOpenAlbum: (String) -> Unit) {
@@ -33,6 +34,7 @@ fun ArtistScreen(id: String, onBack: () -> Unit, onOpenAlbum: (String) -> Unit) 
     val liked by vm.liked.collectAsStateWithLifecycle()
     val done by vm.downloadedIds.collectAsStateWithLifecycle()
     val now by deps.player.nowPlaying.collectAsStateWithLifecycle()
+    val online by deps.connectivity.online.collectAsStateWithLifecycle()
 
     LazyColumn(Modifier.fillMaxSize()) {
         item(key = "atras") { BackBar(onBack) }
@@ -59,7 +61,11 @@ fun ArtistScreen(id: String, onBack: () -> Unit, onOpenAlbum: (String) -> Unit) 
                 current = now.track?.id == t.id,
                 onClick = { deps.play(s.top, i, false, true) },
                 onLike = { vm.toggleLike(t) },
-                onDownload = { vm.downloadTrack(t) },
+                options = trackOptions(
+                    t, online, t.id in done, deps.radio,
+                    onOpenAlbum = onOpenAlbum, onOpenArtist = null, onDownload = vm::downloadTrack,
+                ),
+                addToPlaylist = online,
             )
         }
         shelf("Álbumes", s.albums) { _, a ->
