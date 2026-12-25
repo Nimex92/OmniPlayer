@@ -27,7 +27,6 @@ import androidx.core.content.ContextCompat
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import dev.nimex.omniplayer.AppGraph
-import dev.nimex.omniplayer.api.ApiException
 import dev.nimex.omniplayer.api.User
 import dev.nimex.omniplayer.session.SessionState
 import dev.nimex.omniplayer.ui.components.OmniIcons
@@ -35,6 +34,7 @@ import dev.nimex.omniplayer.ui.login.serverLabel
 import dev.nimex.omniplayer.ui.player.MiniPlayer
 import dev.nimex.omniplayer.ui.theme.OmniColors
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -111,19 +111,7 @@ fun OmniRoot(graph: AppGraph, player: PlayerConnection, user: User) {
             likeToggle = { id, liked -> graph.appScope.launch { graph.likes.set(id, liked) } },
             radio = { t ->
                 graph.appScope.launch {
-                    val tracks = try {
-                        graph.api.radio(t.id)
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (e: ApiException) {
-                        graph.messages.show(e.message ?: "No se ha podido poner la radio. Comprueba la conexión.")
-                        return@launch
-                    } catch (e: Exception) {
-                        graph.messages.show("No se ha podido poner la radio. Comprueba la conexión.")
-                        return@launch
-                    }
-                    if (tracks.isEmpty()) graph.messages.show("No hay canciones para esta radio.")
-                    else play(tracks, 0, false, true)
+                    startRadio(t, graph.api, graph.messages, Dispatchers.Main) { tracks -> play(tracks, 0, false, true) }
                 }
             },
             appScope = graph.appScope,
