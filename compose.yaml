@@ -28,7 +28,7 @@ services:
     restart: unless-stopped
     user: "1000:1000"
     environment:
-      PUBLIC_URL: ${PUBLIC_URL:-https://musica.example.com}
+      PUBLIC_URL: ${PUBLIC_URL:?Falta PUBLIC_URL en .env}
       ADMIN_EMAIL: ${ADMIN_EMAIL:-}
       HOME_NETWORKS: ${HOME_NETWORKS:-192.168.1.0/24}
       HOME_PUBLIC_IP: ${HOME_PUBLIC_IP:-}

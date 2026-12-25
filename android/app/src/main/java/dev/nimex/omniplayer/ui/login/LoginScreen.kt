@@ -53,6 +53,7 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import dev.nimex.omniplayer.BuildConfig
 import dev.nimex.omniplayer.R
 import dev.nimex.omniplayer.api.User
 import dev.nimex.omniplayer.ui.components.LogoutConfirmDialog
@@ -60,8 +61,6 @@ import dev.nimex.omniplayer.ui.components.OmniIcons
 import dev.nimex.omniplayer.ui.theme.OmniColors
 import dev.nimex.omniplayer.ui.theme.OmniGradient
 import kotlinx.coroutines.launch
-
-const val DEFAULT_SERVER = "https://musica.example.com"
 
 /** El violeta de la web mezclado al 38 % con el fondo: arriba de las pantallas de acceso, como en la web. */
 private val AuthTop = Color(0xFF3C2868)
@@ -77,12 +76,14 @@ fun LoginScreen(
     sessionExpired: Boolean,
     /** Lo que ocupan las descargas, para el aviso de «Usar otra cuenta». */
     downloadedBytes: Long = 0,
+    /** El servidor que se propone si no hay uno guardado (de android/local.properties al compilar). */
+    defaultServer: String = BuildConfig.DEFAULT_SERVER,
     onSwitchAccount: () -> Unit,
     onLogin: suspend (server: String, email: String, password: String) -> Result<User>,
 ) {
-    var server by rememberSaveable { mutableStateOf(initialServer ?: DEFAULT_SERVER) }
-    // El servidor casi nunca cambia: va plegado y se abre con «Cambiar».
-    var editServer by rememberSaveable { mutableStateOf(false) }
+    var server by rememberSaveable { mutableStateOf(initialServer ?: defaultServer) }
+    // El servidor casi nunca cambia: va plegado y se abre con «Cambiar». Si no hay ninguno que proponer, va abierto.
+    var editServer by rememberSaveable { mutableStateOf(server.isBlank()) }
     var email by rememberSaveable { mutableStateOf(initialEmail ?: "") }
     // La contraseña solo vive en memoria: no entra en el estado guardado de la pantalla.
     var password by remember { mutableStateOf("") }

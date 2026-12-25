@@ -23,12 +23,13 @@ class LoginFormTest {
 
     private val calls = mutableListOf<Triple<String, String, String>>()
 
-    private fun show(server: String? = "https://musica.example", result: Result<User> = Result.failure(LoginException("Correo o contraseña incorrectos."))) =
+    private fun show(server: String? = "https://musica.example", defaultServer: String = "", result: Result<User> = Result.failure(LoginException("Correo o contraseña incorrectos."))) =
         compose.setContent {
             OmniTheme {
                 LoginScreen(
                     initialServer = server,
                     initialEmail = null,
+                    defaultServer = defaultServer,
                     sessionExpired = false,
                     onSwitchAccount = {},
                     onLogin = { s, e, p -> calls += Triple(s, e, p); result },
@@ -46,8 +47,15 @@ class LoginFormTest {
     }
 
     @Test fun sinServidorGuardadoProponeElDeCasa() {
-        show(server = null)
-        compose.onNodeWithText("musica.example.com").assertExists()
+        show(server = null, defaultServer = "https://casa.example/")
+        compose.onNodeWithText("casa.example").assertExists()
+        compose.onNodeWithText("Servidor").assertDoesNotExist()
+    }
+
+    @Test fun sinServidorQueProponerPideEscribirlo() {
+        show(server = null, defaultServer = "")
+        compose.onNodeWithText("Servidor").assertExists()
+        compose.onNodeWithText("Cambiar").assertDoesNotExist()
     }
 
     @Test fun laContrasenaSePuedeVer() {

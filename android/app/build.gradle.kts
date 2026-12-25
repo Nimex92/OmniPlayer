@@ -19,6 +19,14 @@ val keystoreProps = Properties().apply {
     if (f.exists()) f.inputStream().use { load(it) }
 }
 
+// Servidor que la pantalla de acceso propone la primera vez: `omniplayer.server` en android/local.properties
+// (fuera de git). Si falta, el campo sale vacío.
+val localProps = Properties().apply {
+    val f = rootProject.file("local.properties")
+    if (f.exists()) f.inputStream().use { load(it) }
+}
+val defaultServer: String = localProps.getProperty("omniplayer.server", "")
+
 android {
     namespace = "dev.nimex.omniplayer"
     compileSdk = 35
@@ -30,6 +38,7 @@ android {
         versionCode = 1
         versionName = "0.1.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        buildConfigField("String", "DEFAULT_SERVER", "\"" + defaultServer.replace("\"", "") + "\"")
     }
 
     signingConfigs {

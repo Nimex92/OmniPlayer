@@ -55,6 +55,9 @@ El APK queda en `android/app/build/outputs/apk/release/app-release.apk`. Se firm
 si no existe `android/keystore.properties` la compilación funciona igual, pero el APK sale **sin firmar** y no se
 puede instalar.
 
+Para que la pantalla de acceso proponga tu servidor, añade a `android/local.properties` (ignorado por git) la línea
+`omniplayer.server=https://musica.example.com` con tu dirección. Sin ella, el campo del servidor sale vacío.
+
 **Antes de instalar la app, actualiza el servidor.** La app necesita la migración 6 de la base de datos (el
 `clientPlayId` de las escuchas, para que una escucha reenviada sin red no se cuente dos veces). Primero haz una copia
 de la base de datos (ver «Copia de seguridad de la base de datos» más abajo) y después actualiza el servidor
@@ -103,12 +106,12 @@ pierde la clave, el APK nuevo no podrá actualizar al instalado y habrá que des
    - `DATA_DIR=/srv/media/omniplayer` (en el disco grande, nunca en el disco raíz)
 2. `mkdir -p /srv/media/omniplayer && docker compose up -d --build`
 3. `docker compose logs api` muestra el enlace para crear la cuenta del primer administrador.
-4. En Cloudflare (Zero Trust → Networks → Tunnels → el túnel de casa → Public hostname): `musica.example.com` →
+4. En Cloudflare (Zero Trust → Networks → Tunnels → el túnel de casa → Public hostname): tu nombre público (p. ej. `musica.example.com`) →
    `http://omniplayer:80`. Sin Cloudflare Access delante: el inicio de sesión es el de la app (la app de Android
    usa `Bearer` y no podría pasar otra pantalla de login).
 5. En casa también responde en `https://musica.home.arpa` (Traefik).
 6. Los dispositivos usan un WebSocket en `/api/v1/devices/socket`: nginx ya lo deja pasar y por Cloudflare
-   (`musica.example.com`) funciona: comprobado el 2026-12-24 con el móvil y Chrome conectados más de 2 minutos
+   (con tu nombre público) funciona: comprobado el 2026-12-24 con el móvil y Chrome conectados más de 2 minutos
    sin cortes. Por Traefik (`musica.home.arpa`) está sin comprobar: si cambia la cabecera `Host` el servidor rechaza
    la conexión del navegador, y su tiempo de espera podría cortarla cada minuto.
 
