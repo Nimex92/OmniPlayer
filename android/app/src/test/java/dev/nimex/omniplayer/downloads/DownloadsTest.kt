@@ -42,6 +42,7 @@ import java.io.File
 class FakeLibrary : Dispatcher() {
     @Volatile var album: List<String> = listOf("t1", "t2", "t3")
     @Volatile var likes: List<String> = listOf("t1")
+    @Volatile var mix: List<String> = listOf("t3", "t4")
     @Volatile var playlist: List<String> = listOf("t2", "t5")
     @Volatile var albumGone = false
     @Volatile var sharedGone = false
@@ -58,6 +59,7 @@ class FakeLibrary : Dispatcher() {
     override fun dispatch(request: RecordedRequest): MockResponse {
         val path = request.requestUrl!!.encodedPath
         return when {
+            path == "/api/v1/me/mix" -> json("""{"tracks":${tracks(mix)},"generatedFor":"2026-12-25"}""")
             path == "/api/v1/me/likes/tracks" -> json("""{"tracks":${tracks(likes)}}""")
             path == "/api/v1/albums/al1" && albumGone -> MockResponse().setResponseCode(404)
                 .setBody("""{"error":"No existe"}""")
@@ -153,6 +155,11 @@ class DownloadsTest {
         downloads.mark("track:t9", "Canción t9", "t9")
         assertEquals(listOf("t1", "t2", "t5", "t9"), db.files().neededTrackIds().sorted())
         assertEquals(4, trackCount())
+    }
+
+    @Test fun marcarElMixDelDiaBajaSusCanciones() = runBlocking {
+        downloads.mark(Downloads.MIX, "Tu mix del día", null)
+        assertEquals(listOf("t3", "t4"), db.files().neededTrackIds().sorted())
     }
 
     @Test fun unaCancionEnDosColeccionesSoloSeBorraCuandoNingunaLaPide() = runBlocking {

@@ -65,6 +65,8 @@ fun CollectionScreen(
     onOpenUser: (String) -> Unit = {},
     onOpenAlbum: (String) -> Unit = {},
     onOpenArtist: (String) -> Unit = {},
+    /** Al guardar el mix como lista: abre la lista nueva. */
+    onOpenCreated: (String) -> Unit = {},
 ) {
     val deps = LocalDeps.current
     val vm: CollectionViewModel = viewModel {
@@ -107,6 +109,9 @@ fun CollectionScreen(
             if (s.tracks.isNotEmpty()) add(MenuOption("Añadir a una lista", OmniIcons.PlaylistAdd) { addingAlbum = true })
             s.artistId?.let { a -> add(MenuOption("Ir al artista", OmniIcons.Artist) { onOpenArtist(a) }) }
         }
+        kind == CollectionKind.MIX && online && !s.offline && !s.cached && s.tracks.isNotEmpty() -> listOf(
+            MenuOption("Guardar como lista", OmniIcons.PlaylistAdd) { vm.saveMixAsList(onOpenCreated) },
+        )
         else -> emptyList()
     }
 
@@ -152,7 +157,14 @@ fun CollectionScreen(
                             if (s.download.marked) confirmRemove = true else vm.toggleDownload()
                         })
                     }
-                    HeaderMenu(if (isPlaylist) "Más opciones de la lista" else "Más opciones del álbum", headerOptions)
+                    HeaderMenu(
+                        when (kind) {
+                            CollectionKind.PLAYLIST -> "Más opciones de la lista"
+                            CollectionKind.MIX -> "Más opciones del mix"
+                            else -> "Más opciones del álbum"
+                        },
+                        headerOptions,
+                    )
                 }
             }
             // Sin red no se cambia nada en el servidor: ni interruptor ni «Guardar».
@@ -176,6 +188,13 @@ fun CollectionScreen(
             }
             if (s.offline) item(key = "offline") { OfflineBanner() }
             if (s.loading) item(key = "cargando") { Loading() }
+            if (kind == CollectionKind.MIX && !s.loading && s.error == null && s.tracks.isEmpty()) item(key = "vacio") {
+                Text(
+                    "Todavía no hay música para hacer un mix.",
+                    color = OmniColors.Haze,
+                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 16.dp),
+                )
+            }
             s.error?.let { item(key = "error") { ErrorBox(it, onRetry = vm::load) } }
             if (s.entries.isNotEmpty()) {
                 // Las filas de una lista se identifican por su entrada: una canción puede estar dos veces.

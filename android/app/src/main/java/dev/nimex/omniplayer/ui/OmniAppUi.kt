@@ -206,6 +206,7 @@ fun OmniShell(deps: UiDeps, userName: String? = null) {
     val openDownloaded: (String) -> Unit = { key ->
         when {
             key == "likes" -> nav.navigate(Routes.LIKES)
+            key == "mix" -> nav.navigate(Routes.MIX)
             key.startsWith("album:") -> nav.navigate(Routes.album(key.removePrefix("album:")))
             key.startsWith("playlist:") -> nav.navigate(Routes.playlist(key.removePrefix("playlist:")))
             else -> scope.launch {

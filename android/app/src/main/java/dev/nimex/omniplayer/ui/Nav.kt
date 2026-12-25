@@ -17,6 +17,8 @@ import dev.nimex.omniplayer.ui.artist.ArtistScreen
 import dev.nimex.omniplayer.ui.downloads.DownloadsScreen
 import dev.nimex.omniplayer.ui.home.HomeScreen
 import dev.nimex.omniplayer.ui.library.LibraryScreen
+import dev.nimex.omniplayer.ui.collection.CollectionKind
+import dev.nimex.omniplayer.ui.collection.CollectionScreen
 import dev.nimex.omniplayer.ui.likes.LikesScreen
 import dev.nimex.omniplayer.ui.player.PlayerScreen
 import dev.nimex.omniplayer.ui.playlist.PlaylistScreen
@@ -32,6 +34,7 @@ object Routes {
     const val ARTIST = "artista/{id}"
     const val PLAYLIST = "lista/{id}"
     const val LIKES = "megusta"
+    const val MIX = "mix"
     const val DOWNLOADS = "descargas"
     const val PLAYER = "reproductor"
     const val PROFILE = "perfil"
@@ -105,6 +108,13 @@ fun OmniNavHost(
             )
         }
         composable(Routes.LIKES) { LikesScreen(back, openAlbum, openArtist) }
+        composable(Routes.MIX) {
+            CollectionScreen(
+                CollectionKind.MIX, null, back,
+                onOpenAlbum = openAlbum, onOpenArtist = openArtist,
+                onOpenCreated = { id -> nav.navigate(Routes.playlist(id)) },
+            )
+        }
         composable(Routes.DOWNLOADS) { DownloadsScreen(onBack = back, onOpenDownloaded = onOpenDownloaded) }
         composable(Routes.PROFILE) {
             ProfileScreen(onBack = back, onOpenAlbum = openAlbum, onOpenArtist = openArtist, onOpenPlaylist = { nav.navigate(Routes.playlist(it)) })

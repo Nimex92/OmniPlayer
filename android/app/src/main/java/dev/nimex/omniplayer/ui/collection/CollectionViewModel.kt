@@ -28,7 +28,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
-enum class CollectionKind { ALBUM, PLAYLIST, LIKES }
+enum class CollectionKind { ALBUM, PLAYLIST, LIKES, MIX }
 
 /** Estado del botón «Descargar» / «Descargado» de una colección. */
 data class DownloadUi(
@@ -91,6 +91,7 @@ class CollectionViewModel(
         CollectionKind.ALBUM -> "album:$id"
         CollectionKind.PLAYLIST -> "playlist:$id"
         CollectionKind.LIKES -> Downloads.LIKES
+        CollectionKind.MIX -> Downloads.MIX
     }
 
     private val _state = MutableStateFlow(
@@ -99,8 +100,13 @@ class CollectionViewModel(
                 CollectionKind.ALBUM -> "Álbum"
                 CollectionKind.PLAYLIST -> "Lista"
                 CollectionKind.LIKES -> "Lista"
+                CollectionKind.MIX -> "Lista"
             },
-            title = if (kind == CollectionKind.LIKES) "Tus me gusta" else "",
+            title = when (kind) {
+                CollectionKind.LIKES -> "Tus me gusta"
+                CollectionKind.MIX -> MIX_TITLE
+                else -> ""
+            },
         ),
     )
     val state: StateFlow<CollectionState> = _state.asStateFlow()
@@ -203,7 +209,7 @@ class CollectionViewModel(
                 loading = false,
                 offline = !online,
                 title = title ?: it.title.ifEmpty { tracks.firstOrNull()?.album.orEmpty() },
-                subtitle = countLabel(tracks.size),
+                subtitle = if (kind == CollectionKind.MIX) mixSubtitle(tracks) else countLabel(tracks.size),
                 coverTrackId = it.coverTrackId ?: tracks.firstOrNull { t -> t.hasCover }?.id,
                 tracks = tracks,
                 // Lo que había en pantalla (quizá un orden que el servidor rechazó) ya no vale.
@@ -258,6 +264,31 @@ class CollectionViewModel(
                 coverTrackId = tracks.firstOrNull { it.hasCover }?.id,
                 tracks = tracks,
             )
+        }
+        CollectionKind.MIX -> {
+            val mix = api.mix()
+            generatedFor = mix.generatedFor
+            CollectionState(
+                title = MIX_TITLE,
+                subtitle = mixSubtitle(mix.tracks),
+                coverTrackId = mix.tracks.firstOrNull { it.hasCover }?.id,
+                tracks = mix.tracks,
+            )
+        }
+    }
+
+    /** Fecha (`yyyy-MM-dd`) del mix que se ve; null hasta que se lee del servidor. */
+    private var generatedFor: String? = null
+
+    /** «Guardar como lista»: crea «Mix del <día> de <mes>» con todas las canciones y llama a [onCreated] con su id. */
+    fun saveMixAsList(onCreated: (String) -> Unit) {
+        val date = generatedFor ?: return
+        val tracks = _state.value.tracks
+        if (kind != CollectionKind.MIX || tracks.isEmpty() || playlists == null) return
+        viewModelScope.launch {
+            val name = mixListName(date)
+            val created = playlists.create(name) ?: return@launch
+            if (playlists.addTracks(created.id, name, tracks) != null) onCreated(created.id)
         }
     }
 
@@ -447,6 +478,27 @@ suspend fun downloadSingleTrack(downloads: DownloadControls, messages: Messages,
     } catch (e: Exception) {
         messages.show("No se ha podido descargar. Comprueba la conexión.")
     }
+}
+
+const val MIX_TITLE = "Tu mix del día"
+private const val MIX_TEXT = "Lo que más escuchas y cosas parecidas de tu biblioteca. Cambia cada día."
+
+private fun mixSubtitle(tracks: List<Track>): String {
+    val ms = tracks.sumOf { it.durationMs ?: 0L }
+    return "$MIX_TEXT · ${countLabel(tracks.size)} · ${formatDuration(ms)}"
+}
+
+private val MONTHS = listOf(
+    "enero", "febrero", "marzo", "abril", "mayo", "junio",
+    "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre",
+)
+
+/** «2026-12-25» -> «Mix del 25 de diciembre» (sin zona horaria: es la fecha tal cual). */
+fun mixListName(generatedFor: String): String {
+    val parts = generatedFor.take(10).split("-")
+    val month = parts.getOrNull(1)?.toIntOrNull()?.let { MONTHS.getOrNull(it - 1) }
+    val day = parts.getOrNull(2)?.toIntOrNull()
+    return if (month != null && day != null) "Mix del $day de $month" else "Mix del día"
 }
 
 fun countLabel(n: Int) = if (n == 1) "1 canción" else "$n canciones"

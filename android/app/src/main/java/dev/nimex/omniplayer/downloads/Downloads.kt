@@ -210,6 +210,7 @@ class Downloads(
 
     private suspend fun fetch(key: String): List<Track> = when {
         key == LIKES -> api.likedTracks()
+        key == MIX -> api.mix().tracks
         key.startsWith("album:") -> api.album(key.removePrefix("album:")).second
         key.startsWith("playlist:") -> api.playlist(key.removePrefix("playlist:")).entries.map { it.track }
         key.startsWith("track:") -> listOf(api.track(key.removePrefix("track:")))
@@ -265,6 +266,7 @@ class Downloads(
         const val SYNC_WORK = "descargas-sincronizar"
         const val MUSIC_DIR = "music"
         const val LIKES = "likes"
+        const val MIX = "mix"
         private const val TAG = "Downloads"
 
         /** Descarga con wifi (red no medida) salvo que el ajuste permita datos móviles. */
