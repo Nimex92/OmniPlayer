@@ -568,6 +568,29 @@ class ScreensTest {
     }
 
     @Test
+    fun masEscuchadoEnseñaLasEscuchasBajoCadaArtista() {
+        compose.setContent {
+            OmniTheme {
+                androidx.compose.runtime.CompositionLocalProvider(LocalDeps provides deps(FakeLibraryApi().apply {
+                    topArtistList = listOf(
+                        dev.nimex.omniplayer.api.TopArtist("ar1", "Marea Alta", "t1", 1),
+                        dev.nimex.omniplayer.api.TopArtist("ar2", "Los Faros", "t5", 3),
+                    )
+                    topTrackList = listOf(dev.nimex.omniplayer.ui.trackOf("t1"))
+                })) {
+                    dev.nimex.omniplayer.ui.top.TopScreen({}, {}, {})
+                }
+            }
+        }
+        waitFor("Tus artistas más escuchados")
+        compose.onNodeWithText("Últimos 30 días").assertExists()
+        compose.onNodeWithText("Siempre").assertExists()
+        compose.onNodeWithText("1 escucha").assertExists()
+        compose.onNodeWithText("3 escuchas").assertExists()
+        waitFor("Canción t1")
+    }
+
+    @Test
     fun listaMiaTieneAsasYMenuDeCabecera() {
         abrirLista(listaDe(null))
         waitFor("Canción t1")

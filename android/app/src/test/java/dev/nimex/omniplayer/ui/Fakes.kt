@@ -179,8 +179,17 @@ class FakeLibraryApi : LibraryApi {
         hit("uploadAvatar:$mimeType"); return MyProfile("u1", "Ana", "ana@x.org", 1, 0, 0)
     }
     override suspend fun removeAvatar(): MyProfile { hit("removeAvatar"); return MyProfile("u1", "Ana", "ana@x.org", null, 0, 0) }
-    override suspend fun topArtists(range: String, limit: Int?): List<TopArtist> { hit("topArtists"); return emptyList() }
-    override suspend fun topTracks(range: String, limit: Int?): List<Track> { hit("topTracks"); return emptyList() }
+    /** Lo que devuelven `topArtists` y `topTracks`, y con qué `range:limit` se pidieron (para comprobar los argumentos). */
+    var topArtistList = emptyList<TopArtist>()
+    var topTrackList = emptyList<Track>()
+    val topArtistCalls = mutableListOf<String>()
+    val topTrackCalls = mutableListOf<String>()
+    override suspend fun topArtists(range: String, limit: Int?): List<TopArtist> {
+        topArtistCalls += "$range:$limit"; hit("topArtists"); return topArtistList
+    }
+    override suspend fun topTracks(range: String, limit: Int?): List<Track> {
+        topTrackCalls += "$range:$limit"; hit("topTracks"); return topTrackList
+    }
     override suspend fun track(id: String): Track { hit("track:$id"); return trackOf(id) }
     override suspend fun discover(): List<DiscoverArtist> { hit("discover"); return discoverArtists }
     override suspend fun externalArtist(deezerId: Long): Pair<ExternalArtist, List<ExternalTrack>> {

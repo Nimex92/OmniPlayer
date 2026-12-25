@@ -98,7 +98,9 @@ fun CoverCard(
 
 /** Tarjeta redonda de artista. */
 @Composable
-fun ArtistCard(name: String, coverTrackId: String?, onClick: () -> Unit, modifier: Modifier = Modifier) {
+fun ArtistCard(
+    name: String, coverTrackId: String?, onClick: () -> Unit, modifier: Modifier = Modifier, subtitle: String = "Artista",
+) {
     Column(
         modifier.width(120.dp).clip(RoundedCornerShape(10.dp)).clickable(onClick = onClick),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -109,6 +111,6 @@ fun ArtistCard(name: String, coverTrackId: String?, onClick: () -> Unit, modifie
             name, color = OmniColors.Fog, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold,
             maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center,
         )
-        Text("Artista", color = OmniColors.Haze, style = MaterialTheme.typography.bodySmall)
+        Text(subtitle, color = OmniColors.Haze, style = MaterialTheme.typography.bodySmall)
     }
 }
