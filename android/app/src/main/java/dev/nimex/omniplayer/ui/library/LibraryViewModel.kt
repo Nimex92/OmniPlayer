@@ -36,6 +36,9 @@ class LibraryViewModel(
     private val _state = MutableStateFlow(LibraryState())
     val state: StateFlow<LibraryState> = _state.asStateFlow()
 
+    /** Hay una creación en curso: otro toque en «+» no crea una segunda lista. */
+    private var creating = false
+
     init {
         viewModelScope.launch {
             playlists.mine.collect { mine -> _state.update { it.copy(playlists = mine) } }
@@ -43,7 +46,7 @@ class LibraryViewModel(
         viewModelScope.launch {
             connectivity.online.collect { online ->
                 _state.update { it.copy(offline = !online) }
-                if (online && _state.value.playlists.isEmpty() && _state.value.albums.isEmpty()) load()
+                if (online && _state.value.artists.isEmpty() && _state.value.albums.isEmpty()) load()
             }
         }
     }
@@ -73,10 +76,16 @@ class LibraryViewModel(
 
     /** Crea una lista con el nombre por defecto y avisa con su id; si falla, `Playlists` ya avisó. */
     fun create(onCreated: (String) -> Unit) {
+        if (creating) return
+        creating = true
         viewModelScope.launch {
-            // El nombre sale de las listas que ya hay, así que se leen antes de crear.
-            playlists.refresh()
-            playlists.create()?.let { onCreated(it.id) }
+            try {
+                // El nombre sale de las listas que ya hay, así que se leen antes de crear.
+                playlists.refresh()
+                playlists.create()?.let { onCreated(it.id) }
+            } finally {
+                creating = false
+            }
         }
     }
 }

@@ -8,6 +8,9 @@ import dev.nimex.omniplayer.ui.FakeLibraryApi
 import dev.nimex.omniplayer.ui.MainDispatcherRule
 import dev.nimex.omniplayer.ui.Messages
 import dev.nimex.omniplayer.playlists.Playlists
+import dev.nimex.omniplayer.api.LibraryApi
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -38,6 +41,33 @@ class LibraryViewModelTest {
         api.myLists = listOf(Playlist("new1", "Mi lista n.º 1", 0, 0, emptyList(), 1, 1))
         vm.create { }
         assertEquals(listOf("new1"), vm.state.value.playlists.map { it.id })
+    }
+
+    @Test
+    fun cargaArtistasYAlbumesAunqueLasListasYaEstenLeidas() = runBlocking {
+        val pl = playlists()
+        api.myLists = listOf(Playlist("p1", "Una", 0, 0, emptyList(), 1, 1))
+        pl.refresh()
+        val vm = LibraryViewModel(api, FakeConnectivity(true), pl)
+        assertEquals(listOf("al1"), vm.state.value.albums.map { it.id })
+    }
+
+    @Test
+    fun dosToquesSeguidosCreanUnaSolaLista() {
+        val gate = CompletableDeferred<Unit>()
+        val lenta = object : LibraryApi by api {
+            override suspend fun createPlaylist(name: String): Playlist {
+                gate.await()
+                return api.createPlaylist(name)
+            }
+        }
+        val vm = LibraryViewModel(lenta, FakeConnectivity(true), Playlists(lenta, FakeDownloads(), Messages()))
+        val abiertas = mutableListOf<String>()
+        vm.create { abiertas += it }
+        vm.create { abiertas += it }
+        gate.complete(Unit)
+        assertEquals(listOf("new1"), abiertas)
+        assertEquals(1, api.calls.count { it.startsWith("createPlaylist") })
     }
 
     @Test
